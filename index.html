@@ -1,0 +1,2564 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kripke — Logika Modalna i Relacje</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/cytoscape/3.28.1/cytoscape.min.js"></script>
+  <style>
+    body { margin: 0; overflow: hidden; background: #fafafa; color: #18181b; }
+    #cy {
+      width: 100%;
+      height: 100%;
+      background-color: #fafafa;
+      background-image: radial-gradient(#e4e4e7 1px, transparent 1px);
+      background-size: 24px 24px;
+    }
+
+    /* Color-coding operatorów */
+    .tok-box { color: #7c3aed; font-weight: 600; }
+    .tok-dia { color: #2563eb; font-weight: 600; }
+    .tok-not { color: #e11d48; font-weight: 600; }
+    .tok-op  { color: #b45309; font-weight: 500; padding: 0 3px; }
+    .tok-par { color: #a1a1aa; }
+
+    /* Podformuły — podświetlenie tylko aktywnego poziomu */
+    .subf {
+      display: inline-block;
+      padding: 1px 2px;
+      border-radius: 5px;
+      cursor: pointer;
+      transition: background-color 0.12s, box-shadow 0.12s, opacity 0.15s;
+    }
+    .subf.subf-hover {
+      background-color: #f4f4f5;
+      box-shadow: 0 0 0 1px #d4d4d8;
+    }
+    .formula-locked .subf { cursor: help; }
+
+    .formula-dimmed .subf { opacity: 0.3; }
+    .formula-dimmed .subf.subf-focus,
+    .formula-dimmed .subf.subf-focus .subf { opacity: 1; }
+
+    .subf-focus {
+      background-color: #fef3c7 !important;
+      box-shadow: 0 0 0 1.5px #f59e0b !important;
+    }
+    .subf-focus-true {
+      background-color: #d1fae5 !important;
+      box-shadow: 0 0 0 1.5px #10b981 !important;
+    }
+    .subf-focus-false {
+      background-color: #ffe4e6 !important;
+      box-shadow: 0 0 0 1.5px #f43f5e !important;
+    }
+
+    button:disabled {
+      opacity: 0.35;
+      cursor: not-allowed;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body class="font-sans antialiased h-screen w-screen relative select-none">
+
+  <div id="cy"></div>
+
+  <!-- GÓRNY PASEK -->
+  <header class="fixed top-4 left-4 right-4 z-20 flex items-center justify-between gap-3 pointer-events-none">
+    
+    <!-- Pole formuły z chipem + autocomplete -->
+    <div class="pointer-events-auto flex items-center gap-2 bg-white/95 backdrop-blur border border-zinc-200 focus-within:border-zinc-400 focus-within:ring-2 focus-within:ring-zinc-900/5 rounded-xl pl-2 pr-3 py-1.5 shadow-sm relative transition">
+      <label for="formulaInput" class="text-[11px] font-medium px-2 py-0.5 rounded-md bg-zinc-100 text-zinc-500 border border-zinc-200/80 shrink-0 cursor-text">
+        Formuła
+      </label>
+      <input id="formulaInput" type="text" value="□(p → ◇r)" autocomplete="off" spellcheck="false"
+        placeholder="np. []p lub zawsze a"
+        class="w-48 sm:w-64 bg-transparent text-sm font-mono text-zinc-900 placeholder-zinc-400 outline-none py-0.5" />
+
+      <div id="acDropdown" class="hidden absolute left-0 top-full mt-2 w-72 bg-white border border-zinc-200 rounded-xl shadow-lg py-1.5 z-40">
+        <div id="acList" class="text-xs"></div>
+        <div class="border-t border-zinc-100 mt-1 pt-1 px-3 text-[10px] text-zinc-400 flex justify-between">
+          <span>Tab / Enter aby wstawić</span>
+          <span>Dowolna litera a–z</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Prawa strona: 3 spójne narzędzia -->
+    <div class="pointer-events-auto flex items-center gap-1 bg-white/95 backdrop-blur border border-zinc-200 rounded-xl p-1 shadow-sm relative">
+      <button id="btnGraf" onclick="toggleGrafPopover()"
+        class="px-3 py-1.5 rounded-lg text-xs font-medium text-zinc-700 hover:bg-zinc-100 transition">
+        Graf
+      </button>
+      <button id="btnMatrix" onclick="toggleMatrixPanel()"
+        class="px-3 py-1.5 rounded-lg text-xs font-medium text-zinc-700 hover:bg-zinc-100 transition">
+        Macierz
+      </button>
+      <button id="btnTasks" onclick="toggleTasksPanel()"
+        class="px-3 py-1.5 rounded-lg text-xs font-medium text-zinc-700 hover:bg-zinc-100 transition">
+        Zadania
+      </button>
+
+      <!-- Popover: Graf -->
+      <div id="grafPopover" class="hidden absolute right-0 top-full mt-2 w-80 bg-white border border-zinc-200 rounded-2xl shadow-lg p-4 space-y-4 z-40">
+        <div class="space-y-2">
+          <div class="text-[11px] font-medium text-zinc-400 uppercase tracking-wider">Szablony</div>
+          <div class="flex flex-wrap gap-1.5">
+            <button onclick="loadNamedPreset('main4')" class="px-2.5 py-1 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-xs text-zinc-800 transition">4 światy</button>
+            <button onclick="loadNamedPreset('deadEnd3')" class="px-2.5 py-1 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-xs text-zinc-800 transition">Ślepe zaułki</button>
+            <button onclick="loadNamedPreset('split3')" class="px-2.5 py-1 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-xs text-zinc-800 transition">Dwie składowe</button>
+            <button onclick="loadNamedPreset('relEq')" class="px-2.5 py-1 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-xs text-zinc-800 transition">Równoważność</button>
+            <button onclick="loadNamedPreset('relCycle')" class="px-2.5 py-1 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-xs text-zinc-800 transition">Cykl</button>
+          </div>
+        </div>
+
+        <div class="space-y-3 pt-3 border-t border-zinc-100">
+          <div class="text-[11px] font-medium text-zinc-400 uppercase tracking-wider">Generator</div>
+
+          <div class="space-y-1">
+            <div class="flex justify-between text-xs text-zinc-600">
+              <span>Liczba światów</span>
+              <span id="genWVal" class="font-mono font-semibold text-zinc-900">5</span>
+            </div>
+            <input id="genWSlider" type="range" min="2" max="8" value="5"
+              oninput="document.getElementById('genWVal').textContent = this.value; updateMaxRSlider()"
+              class="w-full accent-zinc-900" />
+          </div>
+
+          <div class="space-y-1">
+            <div class="flex justify-between text-xs text-zinc-600">
+              <span>Liczba połączeń</span>
+              <span id="genRVal" class="font-mono font-semibold text-zinc-900">7</span>
+            </div>
+            <input id="genRSlider" type="range" min="1" max="20" value="7"
+              oninput="document.getElementById('genRVal').textContent = this.value"
+              class="w-full accent-zinc-900" />
+          </div>
+
+          <div class="grid grid-cols-2 gap-1.5 text-xs text-zinc-600 pt-1">
+            <label class="flex items-center gap-1.5 cursor-pointer">
+              <input id="propT" type="checkbox" class="accent-zinc-900" />
+              <span>T (pętle)</span>
+            </label>
+            <label class="flex items-center gap-1.5 cursor-pointer">
+              <input id="propD" type="checkbox" class="accent-zinc-900" checked />
+              <span>D (seryjny)</span>
+            </label>
+            <label class="flex items-center gap-1.5 cursor-pointer">
+              <input id="propB" type="checkbox" class="accent-zinc-900" />
+              <span>B (symetria)</span>
+            </label>
+            <label class="flex items-center gap-1.5 cursor-pointer">
+              <input id="prop4" type="checkbox" class="accent-zinc-900" />
+              <span>4 (skróty)</span>
+            </label>
+          </div>
+
+          <div class="flex items-center justify-between gap-2 text-xs">
+            <label for="genSeedInput" class="text-zinc-500">Ziarno (seed):</label>
+            <input id="genSeedInput" type="number" value="42"
+              class="w-24 bg-zinc-50 border border-zinc-200 rounded-md px-2 py-1 font-mono text-xs text-zinc-900 outline-none focus:border-zinc-400" />
+          </div>
+
+          <div class="grid grid-cols-2 gap-2">
+            <button onclick="generateRandomGraph(true); toggleGrafPopover(false)"
+              class="py-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-medium transition">
+              Generuj graf
+            </button>
+            <button onclick="generateRandomFormula(); toggleGrafPopover(false)"
+              class="py-2 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-zinc-800 text-xs font-medium transition">
+              Losuj formułę
+            </button>
+          </div>
+        </div>
+
+        <div class="pt-2 border-t border-zinc-100 flex justify-end">
+          <button id="btnClearGraph" onclick="clearGraphWithHistory(); toggleGrafPopover(false)"
+            class="text-xs text-rose-600 hover:text-rose-700 font-medium transition">
+            Wyczyść płótno
+          </button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- PASEK FORMUŁY (TŁUMACZENIE PO POLSKU NA HOVER FRAGMENTU) -->
+  <div id="formulaBarWrap" class="fixed top-20 left-1/2 -translate-x-1/2 z-10 pointer-events-auto max-w-[90vw] flex flex-col items-center">
+    <div class="bg-white/95 backdrop-blur border border-zinc-200 rounded-xl px-5 py-2 shadow-sm">
+      <div id="formulaDisplay" class="font-mono text-lg tracking-wide"></div>
+    </div>
+    <div id="formulaTooltip" class="hidden mt-1.5 bg-white/95 backdrop-blur border border-zinc-200 rounded-lg px-3 py-1 text-xs text-zinc-600 shadow-sm max-w-lg text-center leading-snug pointer-events-none"></div>
+  </div>
+
+  <!-- PANEL MACIERZY SĄSIEDZTWA -->
+  <aside id="matrixPanel" class="hidden fixed top-20 right-4 z-20 bg-white/95 backdrop-blur border border-zinc-200 rounded-2xl shadow-lg p-4 w-[332px] max-w-[92vw] space-y-3">
+    <div class="flex items-center justify-between gap-4">
+      <span class="text-xs font-semibold text-zinc-900">Macierz połączeń</span>
+      <button onclick="toggleMatrixPanel(false)" class="text-xs text-zinc-400 hover:text-zinc-700 transition">Zamknij</button>
+    </div>
+
+    <div class="grid grid-cols-3 gap-1 bg-zinc-100 p-1 rounded-lg text-[11px] font-medium">
+      <button id="matPow1" onclick="setMatrixPower(1)" class="py-1 rounded-md bg-white text-zinc-900 shadow-sm transition">A (1 krok)</button>
+      <button id="matPow2" onclick="setMatrixPower(2)" class="py-1 rounded-md text-zinc-500 hover:text-zinc-900 transition">A² (2 kroki)</button>
+      <button id="matPow3" onclick="setMatrixPower(3)" class="py-1 rounded-md text-zinc-500 hover:text-zinc-900 transition">A³ (3 kroki)</button>
+    </div>
+
+    <div id="matrixTableWrap" class="overflow-x-auto flex justify-center py-1 min-h-[120px] items-center"></div>
+
+    <div id="matrixSubHint" class="h-9 flex items-center text-[11px] text-zinc-500 bg-zinc-50 border border-zinc-100 rounded-lg px-2.5 leading-tight overflow-hidden">
+      <span class="truncate">Najedź na pole, aby podejrzeć trasy na grafie</span>
+    </div>
+
+    <button id="btnMatrixSim" onclick="startMatrixSimulation()"
+      class="w-full py-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-medium transition">
+      Wypełniaj krok po kroku
+    </button>
+  </aside>
+
+  <!-- DOLNY KONTEKSTOWY PASEK -->
+  <div class="fixed bottom-5 left-1/2 -translate-x-1/2 z-20 w-full max-w-3xl px-4 pointer-events-none">
+
+    <!-- 1. Karta Zadań -->
+    <div id="bottomTaskCard" class="hidden pointer-events-auto max-w-xl mx-auto bg-white/95 backdrop-blur border border-zinc-200 rounded-2xl p-4 shadow-md space-y-3">
+      
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-1 bg-zinc-100 p-0.5 rounded-lg text-[11px]">
+          <button id="tabTaskDefault" onclick="switchTaskTab('default')" class="px-2.5 py-1 rounded-md bg-white text-zinc-900 font-medium shadow-sm transition">Domyślne</button>
+          <button id="tabTaskGraph" onclick="switchTaskTab('graph')" class="px-2.5 py-1 rounded-md text-zinc-500 hover:text-zinc-900 transition">Ten graf</button>
+        </div>
+
+        <div class="flex items-center gap-3">
+          <span id="taskScoreBadge" class="hidden text-[11px] font-mono text-zinc-500"></span>
+          <button id="btnTaskReveal" onclick="revealCurrentTaskSolution()" class="hidden text-xs text-zinc-500 hover:text-zinc-900 transition">Pokaż wynik</button>
+          <button onclick="toggleTasksPanel(false)" class="text-xs text-zinc-400 hover:text-zinc-700 transition">Zamknij</button>
+        </div>
+      </div>
+
+      <!-- Nawigacja + kropki historii -->
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button id="btnTaskPrev" onclick="prevTask()" title="Poprzednie (←)"
+            class="px-2 py-0.5 rounded-md bg-zinc-100 hover:bg-zinc-200 text-xs font-mono text-zinc-700 transition">←</button>
+          <span id="taskCounterTag" class="text-[11px] font-mono text-zinc-600 px-1"></span>
+          <button id="btnTaskNext" onclick="nextTask()" title="Następne (→)"
+            class="px-2 py-0.5 rounded-md bg-zinc-100 hover:bg-zinc-200 text-xs font-mono text-zinc-700 transition">→</button>
+        </div>
+        <div id="taskHistoryDots" class="flex items-center gap-2 overflow-x-auto max-w-[310px] px-2.5 py-2"></div>
+      </div>
+
+      <p id="taskPrompt" class="text-sm font-medium text-zinc-900 leading-relaxed"></p>
+
+      <div id="taskInputTF" class="hidden grid grid-cols-2 gap-2">
+        <button onclick="submitTaskTF(true)" class="py-2 rounded-xl border border-zinc-200 hover:border-zinc-900 hover:bg-zinc-50 text-xs font-medium text-zinc-800 transition">
+          Prawda (T)
+        </button>
+        <button onclick="submitTaskTF(false)" class="py-2 rounded-xl border border-zinc-200 hover:border-zinc-900 hover:bg-zinc-50 text-xs font-medium text-zinc-800 transition">
+          Fałsz (F)
+        </button>
+      </div>
+
+      <div id="taskInputSelect" class="hidden flex items-center justify-between gap-3">
+        <span id="taskPickedSummary" class="text-xs font-mono text-zinc-500">Wybrane: brak (∅)</span>
+        <button onclick="submitTaskSelect()" class="px-4 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-medium transition">
+          Sprawdź
+        </button>
+      </div>
+
+      <div id="taskInputProps" class="hidden space-y-2.5">
+        <div id="taskPropChips" class="flex flex-wrap gap-1.5"></div>
+        <div class="flex justify-end">
+          <button onclick="submitTaskProps()" class="px-4 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-medium transition">
+            Sprawdź
+          </button>
+        </div>
+      </div>
+
+      <div id="taskFeedbackBox" class="hidden pt-2 border-t border-zinc-100 space-y-2.5">
+        <div class="flex items-start gap-2">
+          <span id="taskFeedbackBadge" class="text-[11px] font-medium px-2 py-0.5 rounded-md shrink-0"></span>
+          <p id="taskFeedbackText" class="text-xs text-zinc-700 leading-relaxed"></p>
+        </div>
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-1.5">
+            <button id="btnTaskExplain" onclick="explainCurrentTask()" class="hidden px-2.5 py-1.5 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-xs font-medium text-zinc-800 transition">
+              Krok po kroku
+            </button>
+            <button onclick="retryCurrentTask()" class="px-2.5 py-1.5 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-xs font-medium text-zinc-600 transition">
+              Ponów
+            </button>
+          </div>
+          <button id="btnTaskContinue" onclick="nextTask()" class="px-3.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-medium transition">
+            Następne →
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 2. Karta kroków (formuła / fragment / macierz) -->
+    <div id="bottomSimCard" class="hidden pointer-events-auto max-w-xl mx-auto bg-white/95 backdrop-blur border border-zinc-200 rounded-2xl p-4 shadow-md space-y-3">
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <span id="simStepTag" class="text-[11px] font-mono px-2 py-0.5 rounded-md bg-zinc-100 text-zinc-600"></span>
+          <span id="simVerdictTag" class="hidden text-[11px] font-medium px-2 py-0.5 rounded-md"></span>
+        </div>
+        <button id="btnCloseSim" onclick="exitVisualMode()" class="text-xs text-zinc-400 hover:text-zinc-700 transition">Zamknij</button>
+      </div>
+
+      <p id="simExplanation" class="text-sm text-zinc-800 leading-relaxed"></p>
+
+      <div id="simControls" class="flex items-center justify-between pt-2 border-t border-zinc-100">
+        <div class="flex items-center gap-1.5">
+          <button id="btnSimPrev" onclick="prevStep()" class="px-3 py-1.5 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-xs font-medium text-zinc-700 transition">Wstecz</button>
+          <button id="btnPlayPause" onclick="togglePlay()" class="px-3.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-xs font-medium text-white transition">Auto</button>
+          <button id="btnSimNext" onclick="nextStep()" class="px-3 py-1.5 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-xs font-medium text-zinc-700 transition">Dalej</button>
+        </div>
+        <button id="btnSimEnd" onclick="jumpToLastStep()" title="Przejdź od razu do wyniku końcowego"
+          class="px-2.5 py-1.5 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-xs font-medium text-zinc-600 transition">
+          Koniec ⏭
+        </button>
+      </div>
+    </div>
+
+    <!-- 3. Pigułka aktywnego łączenia -->
+    <div id="bottomConnectCard" class="hidden pointer-events-auto mx-auto w-fit bg-amber-50/95 backdrop-blur border border-amber-300 rounded-xl px-4 py-2 shadow-md flex items-center gap-3 text-xs text-amber-950">
+      <span id="connectHintText">Kliknij świat docelowy</span>
+      <button onclick="cancelConnecting()" class="px-2 py-0.5 rounded-md bg-white border border-amber-300 text-amber-900 hover:bg-amber-100 transition">Anuluj</button>
+    </div>
+
+    <!-- 4. Pigułka wybranego świata (jedna czysta linia, bez ucinania) -->
+    <div id="bottomWorldCard" class="hidden pointer-events-auto mx-auto w-fit max-w-full bg-white/95 backdrop-blur border border-zinc-200 rounded-xl px-3.5 py-2 shadow-md flex flex-wrap items-center justify-center gap-2.5">
+      <div class="flex items-center gap-2 shrink-0">
+        <span id="worldCardName" class="font-mono text-xs font-semibold text-zinc-900">w0</span>
+        <span id="worldRelStats" class="text-[11px] text-zinc-400 font-mono"></span>
+      </div>
+
+      <div class="h-4 w-px bg-zinc-200 shrink-0"></div>
+
+      <div class="flex items-center gap-1.5">
+        <span class="text-[11px] text-zinc-400 hidden sm:inline">Zmienne:</span>
+        <div id="worldVarsWrap" class="flex items-center gap-1"></div>
+        <input id="addFactInput" type="text" maxlength="1" placeholder="+" title="Wpisz dowolną literę a–z, aby dodać zmienną"
+          class="w-7 h-6 bg-zinc-50 border border-dashed border-zinc-300 focus:border-zinc-500 focus:border-solid rounded-md text-xs font-mono text-center text-zinc-800 placeholder-zinc-400 outline-none transition" />
+      </div>
+
+      <div class="h-4 w-px bg-zinc-200 shrink-0"></div>
+
+      <div class="flex items-center gap-2 shrink-0">
+        <button onclick="startConnectingFromSelected()" class="px-2.5 py-1 rounded-md bg-zinc-100 hover:bg-zinc-200 text-zinc-800 text-xs font-medium transition">
+          Połącz
+        </button>
+        <button onclick="startFormulaSimFromSelected()" class="px-2.5 py-1 rounded-md bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-medium transition">
+          Analizuj
+        </button>
+        <button onclick="deleteSelectedElement()" title="Usuń (Del)" class="px-1.5 py-1 text-xs text-rose-500 hover:text-rose-700 transition">
+          Usuń
+        </button>
+      </div>
+    </div>
+
+    <!-- 5. Pigułka wybranej relacji -->
+    <div id="bottomEdgeCard" class="hidden pointer-events-auto mx-auto w-fit bg-white/95 backdrop-blur border border-zinc-200 rounded-xl px-3.5 py-2 shadow-md flex items-center gap-3">
+      <span id="edgeCardLabel" class="font-mono text-xs font-medium text-zinc-800">w0 → w1</span>
+      <div class="h-4 w-px bg-zinc-200"></div>
+      <button onclick="deleteSelectedElement()" class="text-xs text-rose-600 hover:text-rose-700 font-medium transition">Usuń (Del)</button>
+    </div>
+
+    <!-- 6. Domyślna podpowiedź -->
+    <div id="bottomIdleHint" class="mx-auto w-fit bg-white/85 backdrop-blur border border-zinc-200/80 rounded-full px-4 py-1.5 text-[11px] text-zinc-500 shadow-sm text-center">
+      Klik tło: świat &middot; Shift + klik: połącz &middot; Klik + Del: usuń &middot; 2× klik: analiza &middot; Ctrl/Cmd+Z: cofnij
+    </div>
+
+  </div>
+
+  <script>
+    // =========================================================
+    // DETERMINISTYCZNY PRNG I KOLORY LITER
+    // =========================================================
+    function mulberry32(seed) {
+      let a = (seed >>> 0);
+      return function() {
+        a |= 0;
+        a = (a + 0x6D2B79F5) | 0;
+        let t = Math.imul(a ^ (a >>> 15), 1 | a);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+
+    const VAR_COLORS = [
+      '#0284c7', '#059669', '#9333ea', '#d97706', '#db2777',
+      '#0891b2', '#4f46e5', '#65a30d', '#ea580c', '#0d9488'
+    ];
+    function getVarColor(letter) {
+      return VAR_COLORS[(letter.charCodeAt(0) - 97 + 26) % VAR_COLORS.length];
+    }
+
+    // =========================================================
+    // STAN APLIKACJI
+    // =========================================================
+    let selectedWorldId = null;
+    let selectedEdgeId = null;
+    let connectSourceId = null;
+    let worldCounter = 0;
+    let lastTapNodeId = null;
+    let lastTapTime = 0;
+
+    let currentAst = null;
+    let astById = {};
+    let formulaErrorMsg = '';
+
+    let simMode = null; // 'formula' | 'matrix' | null
+    let simSteps = [];
+    let currentStepIdx = -1;
+    let playTimer = null;
+
+    let matrixOpen = false;
+    let matrixPower = 1;
+
+    const MAX_HISTORY = 60;
+    let undoStack = [];
+    let redoStack = [];
+    let dragStartSnapshot = null;
+
+    let tasksOpen = false;
+    let taskTab = 'default'; // 'default' | 'graph'
+    let defaultTasks = [];
+    let defaultTaskPos = 0;
+    let graphTasks = [];
+    let graphTaskPos = 0;
+    let graphTaskSeed = 100;
+    let customGraphDirty = false;
+
+    // =========================================================
+    // CYTOSCAPE.JS
+    // =========================================================
+    const cy = cytoscape({
+      container: document.getElementById('cy'),
+      elements: [],
+      wheelSensitivity: 0.25,
+      style: [
+        {
+          selector: 'node',
+          style: {
+            'width': 64,
+            'height': 64,
+            'background-color': '#ffffff',
+            'border-width': 2,
+            'border-color': '#d4d4d8',
+            'label': 'data(displayLabel)',
+            'text-wrap': 'wrap',
+            'text-valign': 'center',
+            'text-halign': 'center',
+            'color': '#18181b',
+            'font-family': 'ui-monospace, SFMono-Regular, Menlo, monospace',
+            'font-size': '12px',
+            'font-weight': '600',
+            'line-height': 1.35,
+            'transition-property': 'background-color, border-color, border-width, width, height',
+            'transition-duration': '0.15s'
+          }
+        },
+        { selector: 'node.selected-world',    style: { 'border-color': '#18181b', 'border-width': 3, 'background-color': '#f4f4f5' } },
+        { selector: 'node.connecting-source', style: { 'border-color': '#f59e0b', 'border-width': 3.5, 'border-style': 'dashed', 'background-color': '#fffbeb' } },
+        { selector: 'node.task-picked',       style: { 'background-color': '#eff6ff', 'border-color': '#2563eb', 'border-width': 3.5, 'color': '#1e40af' } },
+        { selector: 'node.sim-origin',        style: { 'border-color': '#2563eb', 'border-width': 3, 'border-style': 'dashed' } },
+        { selector: 'node.sim-mid',           style: { 'background-color': '#eff6ff', 'border-color': '#60a5fa', 'border-width': 3 } },
+        { selector: 'node.sim-true',          style: { 'background-color': '#ecfdf5', 'border-color': '#10b981', 'border-width': 3, 'color': '#065f46' } },
+        { selector: 'node.sim-false',         style: { 'background-color': '#fff1f2', 'border-color': '#f43f5e', 'border-width': 3, 'color': '#9f1239' } },
+        { selector: 'node.sim-active',        style: { 'border-color': '#f59e0b', 'border-width': 4, 'width': 72, 'height': 72 } },
+        {
+          selector: 'edge',
+          style: {
+            'width': 2,
+            'line-color': '#a1a1aa',
+            'target-arrow-color': '#a1a1aa',
+            'target-arrow-shape': 'triangle',
+            'arrow-scale': 1.1,
+            'curve-style': 'bezier',
+            'control-point-step-size': 45,
+            'loop-direction': '-45deg',
+            'loop-sweep': '65deg',
+            'transition-property': 'line-color, target-arrow-color, width',
+            'transition-duration': '0.15s'
+          }
+        },
+        { selector: 'edge.selected-edge', style: { 'line-color': '#e11d48', 'target-arrow-color': '#e11d48', 'width': 3.5 } },
+        { selector: 'edge.edge-checking', style: { 'line-color': '#f59e0b', 'target-arrow-color': '#f59e0b', 'line-style': 'dashed', 'width': 3 } },
+        { selector: 'edge.edge-active',   style: { 'line-color': '#2563eb', 'target-arrow-color': '#2563eb', 'width': 3.5 } },
+        { selector: 'edge.edge-true',     style: { 'line-color': '#10b981', 'target-arrow-color': '#10b981', 'width': 3.5 } },
+        { selector: 'edge.edge-false',    style: { 'line-color': '#f43f5e', 'target-arrow-color': '#f43f5e', 'width': 3.5 } }
+      ]
+    });
+
+    // =========================================================
+    // PEŁNA SYNCHRONIZACJA WIDOKU I MODELU W URL
+    // =========================================================
+    let urlSyncTimer = null;
+
+    function encodeStateToParam() {
+      const nodes = cy.nodes().map(n => {
+        const pos = n.position();
+        const varsStr = Object.keys(n.data('vars') || {}).filter(k => n.data('vars')[k]).sort().join('');
+        return [n.id(), Math.round(pos.x), Math.round(pos.y), varsStr];
+      });
+      const edges = cy.edges().map(e => [e.data('source'), e.data('target')]);
+      const payload = { f: formulaInput.value, w: nodes, e: edges };
+
+      if (tasksOpen) {
+        payload.v = 'tasks';
+        payload.tt = taskTab;
+        payload.ti = getActiveTaskPos();
+        if (taskTab === 'graph') {
+          const t = getActiveTask();
+          if (t) payload.tq = { t: t.type, w: t.world || null, f: t.formula || null };
+        }
+      } else if (matrixOpen) {
+        payload.v = 'matrix';
+        payload.mp = matrixPower;
+      }
+
+      const bytes = new TextEncoder().encode(JSON.stringify(payload));
+      let bin = '';
+      bytes.forEach(b => { bin += String.fromCharCode(b); });
+      return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    }
+
+    function decodeParamToState(param) {
+      let b64 = param.replace(/-/g, '+').replace(/_/g, '/');
+      while (b64.length % 4) b64 += '=';
+      const bin = atob(b64);
+      const bytes = Uint8Array.from(bin, c => c.charCodeAt(0));
+      return JSON.parse(new TextDecoder().decode(bytes));
+    }
+
+    function syncUrlNow() {
+      try {
+        const encoded = encodeStateToParam();
+        if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
+          const url = new URL(window.location.href);
+          url.searchParams.set('m', encoded);
+          window.history.replaceState(null, '', url.toString());
+        } else {
+          window.history.replaceState(null, '', `#m=${encoded}`);
+        }
+      } catch (_) {}
+    }
+
+    function scheduleUrlSync() {
+      clearTimeout(urlSyncTimer);
+      urlSyncTimer = setTimeout(syncUrlNow, 180);
+    }
+
+    function tryLoadFromUrl() {
+      try {
+        let raw = new URLSearchParams(window.location.search).get('m');
+        if (!raw && window.location.hash.startsWith('#m=')) raw = window.location.hash.slice(3);
+        if (!raw) return false;
+        const data = decodeParamToState(raw);
+        if (!data || !Array.isArray(data.w) || !Array.isArray(data.e)) return false;
+
+        const nodes = data.w.map(([id, x, y, varsStr]) => {
+          const vars = {};
+          for (const ch of (varsStr || '')) if (/^[a-z]$/.test(ch)) vars[ch] = true;
+          return { id, x, y, vars };
+        });
+        loadModelData({ nodes, edges: data.e }, true);
+        if (typeof data.f === 'string' && data.f.trim()) formulaInput.value = data.f;
+        updateFormulaPreview();
+
+        if (data.v === 'matrix') {
+          if ([1, 2, 3].includes(data.mp)) setMatrixPower(data.mp);
+          toggleMatrixPanel(true);
+        } else if (data.v === 'tasks') {
+          initDefaultTasks();
+          tasksOpen = true;
+          document.getElementById('btnTasks').className = 'px-3 py-1.5 rounded-lg text-xs font-medium bg-zinc-900 text-white transition';
+          if (data.tt === 'graph') {
+            taskTab = 'graph';
+            const snap = captureGraphState();
+            const restored = (data.tq && data.tq.t)
+              ? createTaskObject({ type: data.tq.t, world: data.tq.w, formula: data.tq.f, modelData: snap })
+              : buildTaskForCurrentGraph();
+            graphTasks = restored ? [restored] : [];
+            graphTaskPos = 0;
+          } else {
+            taskTab = 'default';
+            const idx = Number.isInteger(data.ti) ? data.ti : 0;
+            defaultTaskPos = Math.max(0, Math.min(idx, defaultTasks.length - 1));
+          }
+          renderActiveTask();
+        }
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    // =========================================================
+    // UNDO / REDO
+    // =========================================================
+    function captureGraphState() {
+      return {
+        worldCounter,
+        nodes: cy.nodes().map(n => ({
+          id: n.id(),
+          x: n.position().x,
+          y: n.position().y,
+          vars: { ...(n.data('vars') || {}) }
+        })),
+        edges: cy.edges().map(e => [e.data('source'), e.data('target')])
+      };
+    }
+
+    function markGraphModified() {
+      customGraphDirty = true;
+      graphTasks = [];
+      graphTaskPos = 0;
+      graphTaskSeed = 100;
+    }
+
+    function restoreGraphState(state) {
+      exitVisualMode();
+      cancelConnecting(true);
+      clearSelection();
+      cy.elements().remove();
+      state.nodes.forEach(n => {
+        cy.add({
+          group: 'nodes',
+          data: { id: n.id, vars: { ...n.vars }, displayLabel: formatNodeLabel(n.id, n.vars) },
+          position: { x: n.x, y: n.y }
+        });
+      });
+      state.edges.forEach(([s, t]) => {
+        cy.add({ group: 'edges', data: { id: `e_${s}_${t}`, source: s, target: t } });
+      });
+      worldCounter = state.worldCounter;
+      markGraphModified();
+      updateGraphActionButtons();
+      if (!tasksOpen) showBottomCard('idle');
+      if (matrixOpen) renderMatrixTable();
+      scheduleUrlSync();
+    }
+
+    function saveUndoPoint(customSnap = null) {
+      undoStack.push(customSnap || captureGraphState());
+      if (undoStack.length > MAX_HISTORY) undoStack.shift();
+      redoStack = [];
+    }
+
+    function performUndo() {
+      if (undoStack.length === 0) return;
+      redoStack.push(captureGraphState());
+      restoreGraphState(undoStack.pop());
+    }
+
+    function performRedo() {
+      if (redoStack.length === 0) return;
+      undoStack.push(captureGraphState());
+      restoreGraphState(redoStack.pop());
+    }
+
+    cy.on('grabon', 'node', () => { dragStartSnapshot = captureGraphState(); });
+    cy.on('free', 'node', () => {
+      if (dragStartSnapshot) {
+        const after = captureGraphState();
+        const moved = dragStartSnapshot.nodes.some((n, i) =>
+          after.nodes[i] && (Math.abs(n.x - after.nodes[i].x) > 1 || Math.abs(n.y - after.nodes[i].y) > 1)
+        );
+        if (moved) {
+          saveUndoPoint(dragStartSnapshot);
+          scheduleUrlSync();
+        }
+        dragStartSnapshot = null;
+      }
+    });
+
+    // =========================================================
+    // PARSER AST + TŁUMACZENIE FRAGMENTÓW NA HOVER
+    // =========================================================
+    function normalizeFormula(str) {
+      return str
+        .replace(/\[\]/g, '□')
+        .replace(/<>/g, '◇')
+        .replace(/<->|<=>/g, '≡')
+        .replace(/->|=>/g, '→')
+        .replace(/\/\\|&/g, '∧')
+        .replace(/\\\/|\|/g, '∨')
+        .replace(/~|!/g, '¬');
+    }
+
+    function tokenize(input) {
+      const s = normalizeFormula(input);
+      const tokens = [];
+      for (let i = 0; i < s.length; i++) {
+        const ch = s[i];
+        if (/\s/.test(ch)) continue;
+        if ('()□◇¬∧∨→≡'.includes(ch)) tokens.push({ type: ch, val: ch });
+        else if (/^[a-z]$/.test(ch)) tokens.push({ type: 'VAR', val: ch });
+        else throw new Error(`Nieznany znak "${ch}".`);
+      }
+      if (tokens.length === 0) throw new Error('Wpisz formułę.');
+      return tokens;
+    }
+
+    function parseFormula(input) {
+      const tokens = tokenize(input);
+      let pos = 0;
+      let idSeq = 0;
+      const map = {};
+      const mk = (obj) => { obj.id = `n${idSeq++}`; map[obj.id] = obj; return obj; };
+      const peek = () => tokens[pos];
+      const consume = (expected) => {
+        const t = tokens[pos];
+        if (!t || (expected && t.type !== expected)) throw new Error('Niepełna formuła lub brakujący nawias.');
+        pos++;
+        return t;
+      };
+
+      function parseEquiv() {
+        let node = parseImpl();
+        while (peek() && peek().type === '≡') {
+          consume('≡');
+          const right = parseImpl();
+          node = mk({ type: 'EQV', op: '≡', left: node, right, text: `${node.text} ≡ ${right.text}` });
+        }
+        return node;
+      }
+
+      function parseImpl() {
+        let node = parseAndOr();
+        if (peek() && peek().type === '→') {
+          consume('→');
+          const right = parseImpl();
+          node = mk({ type: 'IMP', op: '→', left: node, right, text: `${node.text} → ${right.text}` });
+        }
+        return node;
+      }
+
+      function parseAndOr() {
+        let node = parseUnary();
+        while (peek() && (peek().type === '∧' || peek().type === '∨')) {
+          const op = consume().type;
+          const right = parseUnary();
+          node = mk({ type: op === '∧' ? 'AND' : 'OR', op, left: node, right, text: `${node.text} ${op} ${right.text}` });
+        }
+        return node;
+      }
+
+      function parseUnary() {
+        const t = peek();
+        if (!t) throw new Error('Oczekiwano litery po operatorze.');
+        if (t.type === '¬' || t.type === '□' || t.type === '◇') {
+          consume();
+          const child = parseUnary();
+          const tMap = { '¬': 'NOT', '□': 'BOX', '◇': 'DIA' };
+          const childTxt = ['AND', 'OR', 'IMP', 'EQV'].includes(child.type) ? `(${child.text})` : child.text;
+          return mk({ type: tMap[t.type], op: t.type, child, text: `${t.type}${childTxt}` });
+        }
+        return parsePrimary();
+      }
+
+      function parsePrimary() {
+        const t = peek();
+        if (!t) throw new Error('Oczekiwano litery (a–z) lub nawiasu.');
+        if (t.type === '(') {
+          consume('(');
+          const node = parseEquiv();
+          consume(')');
+          node.parens = true;
+          return node;
+        }
+        if (t.type === 'VAR') {
+          consume('VAR');
+          return mk({ type: 'VAR', name: t.val, text: t.val });
+        }
+        throw new Error(`Nieoczekiwany znak "${t.val}".`);
+      }
+
+      const ast = parseEquiv();
+      if (pos < tokens.length) throw new Error(`Brak spójnika przed "${tokens[pos].val}".`);
+      return { ast, map };
+    }
+
+    function formulaToPolishPhrase(node) {
+      switch (node.type) {
+        case 'VAR': return `zachodzi ${node.name}`;
+        case 'NOT':
+          if (node.child.type === 'VAR') return `nie zachodzi ${node.child.name}`;
+          return `nieprawda, że ${formulaToPolishPhrase(node.child)}`;
+        case 'AND': return `${formulaToPolishPhrase(node.left)} oraz ${formulaToPolishPhrase(node.right)}`;
+        case 'OR':  return `${formulaToPolishPhrase(node.left)} lub ${formulaToPolishPhrase(node.right)}`;
+        case 'IMP': return `jeśli ${formulaToPolishPhrase(node.left)}, to ${formulaToPolishPhrase(node.right)}`;
+        case 'EQV': return `${formulaToPolishPhrase(node.left)} wtedy i tylko wtedy, gdy ${formulaToPolishPhrase(node.right)}`;
+        case 'BOX': {
+          const inner = formulaToPolishPhrase(node.child);
+          const sep = ['IMP', 'EQV'].includes(node.child.type) ? ': ' : ' ';
+          return `w każdym osiągalnym świecie${sep}${inner}`;
+        }
+        case 'DIA': return `istnieje osiągalny świat, w którym ${formulaToPolishPhrase(node.child)}`;
+      }
+    }
+
+    function formulaToPolishSentence(node) {
+      if (!node) return '';
+      const raw = formulaToPolishPhrase(node);
+      return raw.charAt(0).toUpperCase() + raw.slice(1) + '.';
+    }
+
+    function renderAstHtml(node, isRoot = false, interactive = true) {
+      const wrap = (inner) => interactive
+        ? `<span class="subf" data-id="${node.id}">${inner}</span>`
+        : inner;
+      if (node.type === 'VAR') {
+        return wrap(`<span style="color:${getVarColor(node.name)};font-weight:600">${node.name}</span>`);
+      }
+      if (node.type === 'NOT' || node.type === 'BOX' || node.type === 'DIA') {
+        const cls = node.type === 'BOX' ? 'tok-box' : node.type === 'DIA' ? 'tok-dia' : 'tok-not';
+        const needsPar = ['AND', 'OR', 'IMP', 'EQV'].includes(node.child.type);
+        const childHtml = renderAstHtml(node.child, false, interactive);
+        const body = needsPar
+          ? `<span class="${cls}">${node.op}</span><span class="tok-par">(</span>${childHtml}<span class="tok-par">)</span>`
+          : `<span class="${cls}">${node.op}</span>${childHtml}`;
+        return wrap(body);
+      }
+      const lHtml = renderAstHtml(node.left, false, interactive);
+      const rHtml = renderAstHtml(node.right, false, interactive);
+      const inner = `${lHtml}<span class="tok-op">${node.op}</span>${rHtml}`;
+      if (!isRoot && node.parens) return wrap(`<span class="tok-par">(</span>${inner}<span class="tok-par">)</span>`);
+      return wrap(inner);
+    }
+
+    function renderInlineFormulaChip(formulaStr) {
+      try {
+        const { ast } = parseFormula(formulaStr);
+        return `<span class="inline-block font-mono text-[13px] px-1.5 py-0.5 rounded-md bg-zinc-100 border border-zinc-200/80 align-baseline">${renderAstHtml(ast, true, false)}</span>`;
+      } catch (_) {
+        return `<span class="font-mono">${formulaStr}</span>`;
+      }
+    }
+
+    const formulaDisplay = document.getElementById('formulaDisplay');
+    const formulaTooltip = document.getElementById('formulaTooltip');
+
+    function isUnansweredTaskActive() {
+      const t = getActiveTask();
+      return tasksOpen && t && !t.answered;
+    }
+
+    function showFormulaTooltip(htmlOrText, isError = false) {
+      formulaTooltip.innerHTML = htmlOrText;
+      formulaTooltip.className = isError
+        ? 'mt-1.5 bg-rose-50/95 backdrop-blur border border-rose-200 rounded-lg px-3 py-1 text-xs text-rose-600 shadow-sm max-w-lg text-center leading-snug pointer-events-none'
+        : 'mt-1.5 bg-white/95 backdrop-blur border border-zinc-200 rounded-lg px-3 py-1 text-xs text-zinc-600 shadow-sm max-w-lg text-center leading-snug pointer-events-none';
+    }
+
+    function hideFormulaTooltip() {
+      if (formulaErrorMsg) showFormulaTooltip(formulaErrorMsg, true);
+      else formulaTooltip.classList.add('hidden');
+    }
+
+    formulaDisplay.addEventListener('mouseover', (e) => {
+      const target = e.target.closest('.subf');
+      formulaDisplay.querySelectorAll('.subf-hover').forEach(el => el.classList.remove('subf-hover'));
+      if (target && target.dataset.id && astById[target.dataset.id]) {
+        target.classList.add('subf-hover');
+        const node = astById[target.dataset.id];
+        showFormulaTooltip(`<span class="font-mono text-zinc-900 font-medium">${node.text}</span> <span class="text-zinc-400">—</span> ${formulaToPolishSentence(node)}`, false);
+      }
+    });
+
+    formulaDisplay.addEventListener('mouseleave', () => {
+      formulaDisplay.querySelectorAll('.subf-hover').forEach(el => el.classList.remove('subf-hover'));
+      hideFormulaTooltip();
+    });
+
+    formulaDisplay.addEventListener('click', (e) => {
+      if (isUnansweredTaskActive()) return;
+      const target = e.target.closest('.subf');
+      if (target && target.dataset.id) inspectSubformula(target.dataset.id);
+    });
+
+    function updateFormulaPreview(overrideFormula = null) {
+      const inputVal = overrideFormula !== null ? overrideFormula : document.getElementById('formulaInput').value;
+      try {
+        const { ast, map } = parseFormula(inputVal);
+        currentAst = ast;
+        astById = map;
+        formulaErrorMsg = '';
+        formulaDisplay.classList.remove('formula-dimmed');
+        formulaDisplay.classList.toggle('formula-locked', isUnansweredTaskActive());
+        formulaDisplay.innerHTML = renderAstHtml(ast, true, true);
+        hideFormulaTooltip();
+      } catch (e) {
+        currentAst = null;
+        astById = {};
+        formulaErrorMsg = e.message;
+        formulaDisplay.innerHTML = `<span class="text-zinc-400 text-sm">${inputVal || '...'}</span>`;
+        showFormulaTooltip(e.message, true);
+      }
+      if (selectedWorldId) updateWorldCard();
+    }
+
+    function highlightSubformula(nodeId, state = 'focus') {
+      formulaDisplay.querySelectorAll('.subf').forEach(el => {
+        el.classList.remove('subf-focus', 'subf-focus-true', 'subf-focus-false');
+      });
+      if (!nodeId) {
+        formulaDisplay.classList.remove('formula-dimmed');
+        return;
+      }
+      formulaDisplay.classList.add('formula-dimmed');
+      const target = formulaDisplay.querySelector(`[data-id="${nodeId}"]`);
+      if (target) {
+        if (state === 'true') target.classList.add('subf-focus', 'subf-focus-true');
+        else if (state === 'false') target.classList.add('subf-focus', 'subf-focus-false');
+        else target.classList.add('subf-focus');
+      }
+    }
+
+    function inspectSubformula(nodeId) {
+      stopPlay();
+      cancelConnecting(true);
+      clearSelection();
+      const node = astById[nodeId];
+      if (!node) return;
+
+      simMode = null;
+      simSteps = [];
+      clearSimClasses();
+      highlightSubformula(nodeId, 'focus');
+
+      const trueW = [];
+      cy.nodes().forEach(n => {
+        const res = evalSilent(node, n.id());
+        n.addClass(res ? 'sim-true' : 'sim-false');
+        if (res) trueW.push(n.id());
+      });
+
+      trueW.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+      document.getElementById('simStepTag').textContent = node.text;
+      document.getElementById('simVerdictTag').classList.add('hidden');
+      document.getElementById('simExplanation').innerHTML = trueW.length
+        ? `Prawdziwe w: <strong class="font-mono text-emerald-700">${trueW.join(', ')}</strong>.`
+        : `Nieprawdziwe w żadnym świecie (<span class="font-mono">∅</span>).`;
+      document.getElementById('simControls').classList.add('hidden');
+      document.getElementById('btnCloseSim').textContent = tasksOpen ? 'Wróć do zadania' : 'Zamknij';
+      showBottomCard('sim');
+    }
+
+    // =========================================================
+    // AUTOCOMPLETE
+    // =========================================================
+    const AC_ITEMS = [
+      { sym: '□', keys: ['[]', 'zawsze', 'kwadrat', 'box', 'koniecznie'], desc: 'zawsze (wszystkie strzałki)' },
+      { sym: '◇', keys: ['<>', 'mozliwe', 'możliwe', 'romb', 'dia'], desc: 'możliwe (choć jedna strzałka)' },
+      { sym: '¬', keys: ['~', '!', 'nie', 'not'], desc: 'nie (zaprzeczenie)' },
+      { sym: '→', keys: ['->', 'jesli', 'jeśli', 'impl'], desc: 'implikacja (jeśli ... to ...)' },
+      { sym: '∧', keys: ['&', 'i', 'oraz', 'and'], desc: 'i (oba naraz)' },
+      { sym: '∨', keys: ['|', 'lub', 'or'], desc: 'lub (choć jeden)' },
+      { sym: '≡', keys: ['<->', 'rownowazne', 'iff'], desc: 'wtedy i tylko wtedy' }
+    ];
+
+    let acMatches = [], acIndex = 0, acNavigated = false;
+    const formulaInput = document.getElementById('formulaInput');
+    const acDropdown = document.getElementById('acDropdown');
+    const acList = document.getElementById('acList');
+
+    function getCurrentWordInfo() {
+      const pos = formulaInput.selectionStart;
+      const before = formulaInput.value.slice(0, pos);
+      const match = before.match(/([a-zA-ZąćęłńóśźżĄĆĘŁŃÓŚŹŻ]+)$/);
+      if (!match) return { word: '', start: pos, end: pos };
+      return { word: match[1].toLowerCase(), start: pos - match[1].length, end: pos };
+    }
+
+    function renderAutocomplete() {
+      const { word } = getCurrentWordInfo();
+      acMatches = word.length === 0
+        ? AC_ITEMS
+        : AC_ITEMS.filter(item => item.keys.some(k => k.startsWith(word)) || item.desc.toLowerCase().includes(word));
+      if (acMatches.length === 0) { acDropdown.classList.add('hidden'); return; }
+      acIndex = Math.min(acIndex, acMatches.length - 1);
+      acList.innerHTML = acMatches.map((item, idx) => `
+        <div onmousedown="event.preventDefault(); applyAutocomplete(${idx})"
+          class="px-3 py-1.5 flex items-center justify-between cursor-pointer ${idx === acIndex ? 'bg-zinc-100 text-zinc-900' : 'text-zinc-600 hover:bg-zinc-50'}">
+          <div class="flex items-center gap-2.5">
+            <span class="font-mono text-sm w-5 text-center font-semibold text-zinc-900">${item.sym}</span>
+            <span>${item.desc}</span>
+          </div>
+          <span class="font-mono text-[10px] text-zinc-400">${item.keys[0]}</span>
+        </div>
+      `).join('');
+      acDropdown.classList.remove('hidden');
+    }
+
+    function applyAutocomplete(idx) {
+      const item = acMatches[idx];
+      if (!item) return;
+      const { start, end } = getCurrentWordInfo();
+      const val = formulaInput.value;
+      formulaInput.value = val.slice(0, start) + item.sym + val.slice(end);
+      const newPos = start + item.sym.length;
+      formulaInput.setSelectionRange(newPos, newPos);
+      formulaInput.focus();
+      acDropdown.classList.add('hidden');
+      acNavigated = false;
+      updateFormulaPreview();
+      scheduleUrlSync();
+    }
+
+    formulaInput.addEventListener('input', () => {
+      const pos = formulaInput.selectionStart;
+      const raw = formulaInput.value;
+      const norm = normalizeFormula(raw);
+      if (norm !== raw) {
+        const diff = raw.length - norm.length;
+        formulaInput.value = norm;
+        formulaInput.setSelectionRange(pos - diff, pos - diff);
+      }
+      acIndex = 0; acNavigated = false;
+      renderAutocomplete();
+      updateFormulaPreview();
+      scheduleUrlSync();
+    });
+    formulaInput.addEventListener('focus', () => { acIndex = 0; acNavigated = false; renderAutocomplete(); });
+    formulaInput.addEventListener('blur', () => setTimeout(() => acDropdown.classList.add('hidden'), 150));
+    formulaInput.addEventListener('keydown', (e) => {
+      const { word } = getCurrentWordInfo();
+      const open = !acDropdown.classList.contains('hidden');
+      if (open && e.key === 'ArrowDown') { e.preventDefault(); acIndex = (acIndex + 1) % acMatches.length; acNavigated = true; renderAutocomplete(); }
+      else if (open && e.key === 'ArrowUp') { e.preventDefault(); acIndex = (acIndex - 1 + acMatches.length) % acMatches.length; acNavigated = true; renderAutocomplete(); }
+      else if (open && (e.key === 'Tab' || (e.key === 'Enter' && (word.length >= 2 || acNavigated)))) { e.preventDefault(); applyAutocomplete(acIndex); }
+      else if (e.key === 'Enter') { acDropdown.classList.add('hidden'); formulaInput.blur(); if (currentAst && !isUnansweredTaskActive()) inspectSubformula(currentAst.id); }
+      else if (e.key === 'Escape') { acDropdown.classList.add('hidden'); }
+    });
+
+    // =========================================================
+    // EWALUACJA FORMUŁ I WŁASNOŚCI RELACJI
+    // =========================================================
+    function getSortedWorldIds() {
+      return cy.nodes().map(n => n.id()).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+    }
+    function getSuccessors(worldId) {
+      return cy.edges(`[source="${worldId}"]`).map(e => e.data('target')).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+    }
+    function getPredecessors(worldId) {
+      return cy.edges(`[target="${worldId}"]`).map(e => e.data('source')).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+    }
+    function getEdgeId(src, tgt) {
+      const e = cy.edges(`[source="${src}"][target="${tgt}"]`);
+      return e.length > 0 ? e[0].id() : null;
+    }
+    function hasEdge(src, tgt) {
+      return cy.edges(`[source="${src}"][target="${tgt}"]`).length > 0;
+    }
+
+    function evalSilent(ast, w) {
+      const node = cy.getElementById(w);
+      if (node.length === 0) return false;
+      const vars = node.data('vars') || {};
+      switch (ast.type) {
+        case 'VAR': return !!vars[ast.name];
+        case 'NOT': return !evalSilent(ast.child, w);
+        case 'AND': return evalSilent(ast.left, w) && evalSilent(ast.right, w);
+        case 'OR':  return evalSilent(ast.left, w) || evalSilent(ast.right, w);
+        case 'IMP': return !evalSilent(ast.left, w) || evalSilent(ast.right, w);
+        case 'EQV': return evalSilent(ast.left, w) === evalSilent(ast.right, w);
+        case 'BOX': return getSuccessors(w).every(v => evalSilent(ast.child, v));
+        case 'DIA': return getSuccessors(w).some(v => evalSilent(ast.child, v));
+      }
+    }
+
+    function analyzeRelationProperties() {
+      const ids = getSortedWorldIds();
+      const res = {
+        reflexive:   { ok: true, reason: 'Każdy element ma pętlę do siebie.', badNodes: [], badEdges: [] },
+        irreflexive: { ok: true, reason: 'Żaden element nie ma pętli.', badNodes: [], badEdges: [] },
+        symmetric:   { ok: true, reason: 'Każda strzałka ma parę w drugą stronę.', badNodes: [], badEdges: [] },
+        serial:      { ok: true, reason: 'Z każdego elementu wychodzi choć jedna strzałka.', badNodes: [], badEdges: [] },
+        transitive:  { ok: true, reason: 'Dla każdej drogi 2-krokowej istnieje bezpośredni skrót.', badNodes: [], badEdges: [] },
+        equivalence: { ok: false, reason: '', badNodes: [], badEdges: [] }
+      };
+
+      for (const w of ids) {
+        if (!hasEdge(w, w) && res.reflexive.ok) res.reflexive = { ok: false, reason: `Brak pętli w ${w}.`, badNodes: [w], badEdges: [] };
+        if (hasEdge(w, w) && res.irreflexive.ok) res.irreflexive = { ok: false, reason: `Element ${w} ma pętlę do siebie.`, badNodes: [w], badEdges: [getEdgeId(w, w)] };
+        if (getSuccessors(w).length === 0 && res.serial.ok) res.serial = { ok: false, reason: `Element ${w} jest ślepym zaułkiem (brak wyjścia).`, badNodes: [w], badEdges: [] };
+      }
+
+      for (const a of ids) {
+        for (const b of getSuccessors(a)) {
+          if (!hasEdge(b, a) && res.symmetric.ok) res.symmetric = { ok: false, reason: `Jest strzałka ${a}→${b}, ale brak powrotnej ${b}→${a}.`, badNodes: [a, b], badEdges: [getEdgeId(a, b)] };
+          for (const c of getSuccessors(b)) {
+            if (!hasEdge(a, c) && res.transitive.ok) {
+              res.transitive = { ok: false, reason: `Jest droga ${a}→${b}→${c}, ale brak skrótu ${a}→${c}.`, badNodes: [a, b, c], badEdges: [getEdgeId(a, b), getEdgeId(b, c)] };
+            }
+          }
+        }
+      }
+
+      const isEq = res.reflexive.ok && res.symmetric.ok && res.transitive.ok;
+      res.equivalence = {
+        ok: isEq,
+        reason: isEq ? 'Jest zwrotna, symetryczna i przechodnia.' : 'Wymaga zwrotności, symetrii i przechodniości naraz.',
+        badNodes: [],
+        badEdges: []
+      };
+      return res;
+    }
+
+    function recordFormulaEvaluation(ast, startWorld) {
+      const steps = [];
+      const push = (nodeId, activeWorld, message, nodeStates = {}, edgeStates = {}, focusState = 'focus') => {
+        steps.push({ nodeId, activeWorld, message, nodeStates: { ...nodeStates }, edgeStates: { ...edgeStates }, focusState });
+      };
+
+      function evalStep(node, w) {
+        const vars = cy.getElementById(w).data('vars') || {};
+
+        if (node.type === 'VAR') {
+          const val = !!vars[node.name];
+          push(
+            node.id, w,
+            val
+              ? `W świecie ${w} sprawdzamy zmienną „${node.name}” — jest prawdziwa (1).`
+              : `W świecie ${w} sprawdzamy zmienną „${node.name}” — jest fałszywa (0).`,
+            { [w]: val ? 'sim-true' : 'sim-false' }, {}, val ? 'true' : 'false'
+          );
+          return val;
+        }
+
+        if (node.type === 'NOT') {
+          const val = evalStep(node.child, w);
+          const res = !val;
+          push(
+            node.id, w,
+            res
+              ? `W ${w} negacja (¬) odwraca fałsz dla „${node.child.text}” na PRAWDĘ.`
+              : `W ${w} negacja (¬) odwraca prawdę dla „${node.child.text}” na FAŁSZ.`,
+            { [w]: res ? 'sim-true' : 'sim-false' }, {}, res ? 'true' : 'false'
+          );
+          return res;
+        }
+
+        if (node.type === 'IMP') {
+          const l = evalStep(node.left, w);
+          if (!l) {
+            push(
+              node.id, w,
+              `W ${w} mamy implikację (${node.left.text} → ${node.right.text}). Działa jak obietnica: „jeśli zajdzie ${node.left.text}, to zajdzie ${node.right.text}”. Ponieważ poprzednik „${node.left.text}” jest fałszywy (0), obietnica nie została złamana (tylko 1 → 0 daje fałsz) — wynik to PRAWDA.`,
+              { [w]: 'sim-true' }, {}, 'true'
+            );
+            return true;
+          }
+          const r = evalStep(node.right, w);
+          push(
+            node.id, w,
+            r
+              ? `W ${w} poprzednik „${node.left.text}” jest prawdziwy (1) i następnik „${node.right.text}” też jest prawdziwy (1). Implikacja (1 → 1) dotrzymuje obietnicy — PRAWDA.`
+              : `W ${w} poprzednik „${node.left.text}” jest prawdziwy (1), ale następnik „${node.right.text}” jest fałszywy (0). To jedyny przypadek łamiący implikację (1 → 0) — FAŁSZ.`,
+            { [w]: r ? 'sim-true' : 'sim-false' }, {}, r ? 'true' : 'false'
+          );
+          return r;
+        }
+
+        if (node.type === 'AND') {
+          const l = evalStep(node.left, w);
+          if (!l) {
+            push(node.id, w, `W ${w} koniunkcja (∧) wymaga obu części naraz. Pierwsza (${node.left.text}) jest fałszywa — FAŁSZ.`, { [w]: 'sim-false' }, {}, 'false');
+            return false;
+          }
+          const r = evalStep(node.right, w);
+          push(node.id, w, r ? `W ${w} obie części koniunkcji są prawdziwe — PRAWDA.` : `W ${w} druga część (${node.right.text}) jest fałszywa — FAŁSZ.`, { [w]: r ? 'sim-true' : 'sim-false' }, {}, r ? 'true' : 'false');
+          return r;
+        }
+
+        if (node.type === 'OR') {
+          const l = evalStep(node.left, w);
+          if (l) {
+            push(node.id, w, `W ${w} alternatywie (∨) wystarczy jedna prawdziwa część. „${node.left.text}” zachodzi — PRAWDA.`, { [w]: 'sim-true' }, {}, 'true');
+            return true;
+          }
+          const r = evalStep(node.right, w);
+          push(node.id, w, r ? `W ${w} druga część (${node.right.text}) zachodzi — PRAWDA.` : `W ${w} żadna z części nie zachodzi — FAŁSZ.`, { [w]: r ? 'sim-true' : 'sim-false' }, {}, r ? 'true' : 'false');
+          return r;
+        }
+
+        if (node.type === 'EQV') {
+          const l = evalStep(node.left, w);
+          const r = evalStep(node.right, w);
+          const res = (l === r);
+          push(node.id, w, res ? `W ${w} obie strony równoważności mają ten sam wynik — PRAWDA.` : `W ${w} strony równoważności mają różne wyniki — FAŁSZ.`, { [w]: res ? 'sim-true' : 'sim-false' }, {}, res ? 'true' : 'false');
+          return res;
+        }
+
+        if (node.type === 'BOX') {
+          const succ = getSuccessors(w);
+          const outEdges = {};
+          succ.forEach(v => { const eid = getEdgeId(w, v); if (eid) outEdges[eid] = 'edge-checking'; });
+
+          if (succ.length === 0) {
+            push(node.id, w, `Stoimy w ${w}. Z ${w} nie wychodzi żadna strzałka — brak kontrprzykładu dla □, więc wynik to PRAWDA.`, { [w]: 'sim-true' }, {}, 'true');
+            return true;
+          }
+
+          push(node.id, w, `Stoimy w ${w}. Kwadrat (□) wymaga, żeby „${node.child.text}” działało w każdym świecie za strzałką stąd: ${succ.join(', ')}.`, { [w]: 'sim-origin' }, outEdges, 'focus');
+
+          const checkedNodes = { [w]: 'sim-origin' };
+          const checkedEdges = { ...outEdges };
+
+          for (const v of succ) {
+            const eid = getEdgeId(w, v);
+            push(node.child.id, v, `Idziemy strzałką z ${w} do ${v}, żeby sprawdzić „${node.child.text}”.`, { ...checkedNodes }, { ...checkedEdges, [eid]: 'edge-active' }, 'focus');
+            const res = evalStep(node.child, v);
+            checkedNodes[v] = res ? 'sim-true' : 'sim-false';
+            checkedEdges[eid] = res ? 'edge-true' : 'edge-false';
+
+            if (!res) {
+              push(node.id, w, `Zatrzymujemy się: w ${v} nie zachodzi „${node.child.text}”. Wystarczy jeden kontrprzykład, żeby w ${w} całe ${node.text} było FAŁSZYWE.`, { ...checkedNodes, [w]: 'sim-false' }, { ...checkedEdges }, 'false');
+              return false;
+            }
+          }
+
+          push(node.id, w, `We wszystkich światach za strzałką z ${w} (${succ.join(', ')}) zachodzi „${node.child.text}” — w ${w} wynik to PRAWDA.`, { ...checkedNodes, [w]: 'sim-true' }, { ...checkedEdges }, 'true');
+          return true;
+        }
+
+        if (node.type === 'DIA') {
+          const succ = getSuccessors(w);
+          const outEdges = {};
+          succ.forEach(v => { const eid = getEdgeId(w, v); if (eid) outEdges[eid] = 'edge-checking'; });
+
+          if (succ.length === 0) {
+            push(node.id, w, `Stoimy w ${w}. Romb (◇) szuka choć jednej strzałki do „${node.child.text}”, ale z ${w} nie ma wyjścia — FAŁSZ.`, { [w]: 'sim-false' }, {}, 'false');
+            return false;
+          }
+
+          push(node.id, w, `Stoimy w ${w}. Romb (◇) szuka choć jednego świata za strzałką stąd (${succ.join(', ')}), gdzie zachodzi „${node.child.text}”.`, { [w]: 'sim-origin' }, outEdges, 'focus');
+
+          const checkedNodes = { [w]: 'sim-origin' };
+          const checkedEdges = { ...outEdges };
+
+          for (const v of succ) {
+            const eid = getEdgeId(w, v);
+            push(node.child.id, v, `Idziemy strzałką z ${w} do ${v}, sprawdzając czy zachodzi „${node.child.text}”.`, { ...checkedNodes }, { ...checkedEdges, [eid]: 'edge-active' }, 'focus');
+            const res = evalStep(node.child, v);
+            checkedNodes[v] = res ? 'sim-true' : 'sim-false';
+            checkedEdges[eid] = res ? 'edge-true' : 'edge-false';
+
+            if (res) {
+              push(node.id, w, `Znalezione! W ${v} zachodzi „${node.child.text}”. Jedna droga wystarcza — w ${w} wynik to PRAWDA.`, { ...checkedNodes, [w]: 'sim-true' }, { ...checkedEdges }, 'true');
+              return true;
+            }
+          }
+
+          push(node.id, w, `Żaden ze światów osiągalnych z ${w} (${succ.join(', ')}) nie spełnia „${node.child.text}” — w ${w} wynik to FAŁSZ.`, { ...checkedNodes, [w]: 'sim-false' }, { ...checkedEdges }, 'false');
+          return false;
+        }
+      }
+
+      const finalResult = evalStep(ast, startWorld);
+      return { steps, finalResult };
+    }
+
+    function startFormulaSimulation(startW) {
+      stopPlay();
+      cancelConnecting(true);
+      clearSelection();
+      if (!currentAst || !startW || cy.getElementById(startW).length === 0) return;
+
+      const { steps, finalResult } = recordFormulaEvaluation(currentAst, startW);
+      simMode = 'formula';
+      simSteps = steps;
+
+      const vTag = document.getElementById('simVerdictTag');
+      vTag.classList.remove('hidden');
+      vTag.textContent = finalResult ? `Wynik w ${startW}: PRAWDA` : `Wynik w ${startW}: FAŁSZ`;
+      vTag.className = finalResult
+        ? 'text-[11px] font-medium px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200'
+        : 'text-[11px] font-medium px-2 py-0.5 rounded-md bg-rose-50 text-rose-700 border border-rose-200';
+
+      document.getElementById('simControls').classList.remove('hidden');
+      document.getElementById('btnCloseSim').textContent = tasksOpen ? 'Wróć do zadania' : 'Zamknij';
+      showBottomCard('sim');
+      goToStep(0);
+    }
+
+    function startFormulaSimFromSelected() {
+      if (selectedWorldId) startFormulaSimulation(selectedWorldId);
+    }
+
+    // =========================================================
+    // SZABLONY MODELI I ZADANIA
+    // =========================================================
+    const PRESET_MODELS = {
+      main4: {
+        nodes: [
+          { id: 'w0', x: 220, y: 210, vars: { p: true, q: true } },
+          { id: 'w1', x: 480, y: 210, vars: { q: true } },
+          { id: 'w2', x: 220, y: 370, vars: { p: true } },
+          { id: 'w3', x: 480, y: 370, vars: { r: true } }
+        ],
+        edges: [['w0','w1'], ['w0','w2'], ['w2','w0'], ['w1','w1'], ['w1','w3'], ['w2','w3'], ['w3','w3']]
+      },
+      deadEnd3: {
+        nodes: [
+          { id: 'w0', x: 350, y: 210, vars: {} },
+          { id: 'w1', x: 200, y: 350, vars: { p: true } },
+          { id: 'w2', x: 500, y: 350, vars: {} }
+        ],
+        edges: [['w0','w1'], ['w0','w2']]
+      },
+      split3: {
+        nodes: [
+          { id: 'w1', x: 200, y: 280, vars: { p: true } },
+          { id: 'w2', x: 360, y: 280, vars: { p: true } },
+          { id: 'w3', x: 520, y: 280, vars: { q: true } }
+        ],
+        edges: [['w1','w1'], ['w2','w3'], ['w3','w3']]
+      },
+      relS: {
+        nodes: [
+          { id: 'a', x: 200, y: 280, vars: {} },
+          { id: 'b', x: 360, y: 280, vars: {} },
+          { id: 'c', x: 520, y: 280, vars: {} }
+        ],
+        edges: [['a','b'], ['b','a'], ['b','c'], ['c','b']]
+      },
+      relEq: {
+        nodes: [
+          { id: 'a', x: 200, y: 240, vars: {} },
+          { id: 'b', x: 200, y: 380, vars: {} },
+          { id: 'c', x: 480, y: 240, vars: {} },
+          { id: 'd', x: 480, y: 380, vars: {} }
+        ],
+        edges: [['a','a'], ['b','b'], ['a','b'], ['b','a'], ['c','c'], ['d','d'], ['c','d'], ['d','c']]
+      },
+      relCycle: {
+        nodes: [
+          { id: 'a', x: 220, y: 360, vars: {} },
+          { id: 'b', x: 360, y: 200, vars: {} },
+          { id: 'c', x: 500, y: 360, vars: {} }
+        ],
+        edges: [['a','a'], ['a','b'], ['b','c'], ['c','a']]
+      },
+      relTrans: {
+        nodes: [
+          { id: 'w', x: 200, y: 340, vars: {} },
+          { id: 'v', x: 360, y: 200, vars: {} },
+          { id: 'u', x: 520, y: 340, vars: {} }
+        ],
+        edges: [['w','v'], ['v','u'], ['w','u']]
+      }
+    };
+
+    const DEFAULT_TASK_DEFS = [
+      { type: 'tf',     model: 'main4',    world: 'w0', formula: '◇¬p' },
+      { type: 'tf',     model: 'main4',    world: 'w0', formula: '□(p ∨ q)' },
+      { type: 'tf',     model: 'main4',    world: 'w0', formula: '□p' },
+      { type: 'tf',     model: 'main4',    world: 'w2', formula: '◇r' },
+      { type: 'select', model: 'main4',    formula: 'p ∧ ¬q' },
+      { type: 'select', model: 'main4',    formula: '◇r' },
+      { type: 'select', model: 'main4',    formula: '□q' },
+      { type: 'select', model: 'main4',    formula: '□(p → ◇r)' },
+      { type: 'tf',     model: 'main4',    world: 'w2', formula: '□◇r' },
+      { type: 'tf',     model: 'main4',    world: 'w2', formula: '◇□r' },
+      { type: 'select', model: 'main4',    formula: '□◇◇r' },
+      { type: 'tf',     model: 'deadEnd3', world: 'w0', formula: '□◇p' },
+      { type: 'tf',     model: 'deadEnd3', world: 'w1', formula: '□p' },
+      { type: 'select', model: 'split3',   formula: '□◇p' },
+      { type: 'select', model: 'split3',   formula: '◇□q' },
+      { type: 'props',  model: 'relS' },
+      { type: 'props',  model: 'relEq' },
+      { type: 'props',  model: 'relCycle' },
+      { type: 'props',  model: 'relTrans' }
+    ];
+
+    const PROP_DEFS = [
+      { key: 'reflexive',   label: 'Zwrotna' },
+      { key: 'irreflexive', label: 'Przeciwzwrotna' },
+      { key: 'symmetric',   label: 'Symetryczna' },
+      { key: 'serial',      label: 'Seryjna' },
+      { key: 'transitive',  label: 'Przechodnia' },
+      { key: 'equivalence', label: 'Równoważności' }
+    ];
+
+    function createTaskObject(def) {
+      return {
+        type: def.type,
+        world: def.world || null,
+        formula: def.formula || null,
+        modelData: def.modelData || PRESET_MODELS[def.model],
+        answered: false,
+        revealed: false,
+        isCorrect: null,
+        pickedWorlds: new Set(),
+        pickedProps: new Set(),
+        feedbackText: '',
+        showExplain: false,
+        visualHighlight: null
+      };
+    }
+
+    function initDefaultTasks() {
+      if (defaultTasks.length > 0) return;
+      defaultTasks = DEFAULT_TASK_DEFS.map(createTaskObject);
+    }
+
+    function getActiveTaskList() { return taskTab === 'default' ? defaultTasks : graphTasks; }
+    function getActiveTaskPos()  { return taskTab === 'default' ? defaultTaskPos : graphTaskPos; }
+    function getActiveTask() {
+      const list = getActiveTaskList();
+      const pos = getActiveTaskPos();
+      return (pos >= 0 && pos < list.length) ? list[pos] : null;
+    }
+
+    function buildTaskForCurrentGraph() {
+      const ids = getSortedWorldIds();
+      if (ids.length === 0) return null;
+
+      const snap = captureGraphState();
+      const rng = mulberry32(graphTaskSeed++);
+      const pick = (arr) => arr[Math.floor(rng() * arr.length)];
+
+      const varsOnGraph = new Set();
+      snap.nodes.forEach(n => Object.keys(n.vars).forEach(k => { if (n.vars[k]) varsOnGraph.add(k); }));
+      const varsArr = Array.from(varsOnGraph).sort();
+
+      const existingCount = graphTasks.length;
+      const type = varsArr.length === 0 ? 'props' : ['tf', 'select', 'props'][existingCount % 3];
+
+      if (type === 'props') {
+        return createTaskObject({ type: 'props', modelData: snap });
+      }
+
+      let formula = '';
+      if (existingCount === 0 && currentAst) {
+        formula = formulaInput.value;
+      } else {
+        const v1 = pick(varsArr);
+        const v2 = varsArr.length > 1 ? pick(varsArr) : v1;
+        const templates = [
+          () => `${pick(['□', '◇'])}${pick(['', '¬'])}${v1}`,
+          () => `${pick(['□', '◇'])}(${v1} ${pick(['∨', '∧', '→'])} ${v2})`,
+          () => `${pick(['□', '◇'])}${pick(['□', '◇'])}${v1}`,
+          () => `${v1} → ${pick(['□', '◇'])}${v2}`
+        ];
+        formula = pick(templates)();
+      }
+
+      return createTaskObject({ type, world: pick(ids), formula, modelData: snap });
+    }
+
+    function toggleTasksPanel(forceState) {
+      tasksOpen = typeof forceState === 'boolean' ? forceState : !tasksOpen;
+      document.getElementById('btnTasks').className = tasksOpen
+        ? 'px-3 py-1.5 rounded-lg text-xs font-medium bg-zinc-900 text-white transition'
+        : 'px-3 py-1.5 rounded-lg text-xs font-medium text-zinc-700 hover:bg-zinc-100 transition';
+
+      toggleGrafPopover(false);
+      cancelConnecting(true);
+      stopPlay();
+      clearSelection();
+      clearSimClasses();
+      simMode = null;
+
+      if (tasksOpen) {
+        initDefaultTasks();
+        if (customGraphDirty && cy.nodes().length > 0) {
+          taskTab = 'graph';
+          if (graphTasks.length === 0) {
+            const t = buildTaskForCurrentGraph();
+            if (t) { graphTasks = [t]; graphTaskPos = 0; }
+          }
+        } else {
+          taskTab = 'default';
+          defaultTaskPos = 0;
+        }
+        renderActiveTask();
+      } else {
+        document.getElementById('formulaBarWrap').classList.remove('hidden');
+        formulaDisplay.classList.remove('formula-locked');
+        updateFormulaPreview();
+        showBottomCard('idle');
+        scheduleUrlSync();
+      }
+    }
+
+    function switchTaskTab(tab) {
+      taskTab = tab;
+      initDefaultTasks();
+      if (tab === 'graph' && graphTasks.length === 0) {
+        const t = buildTaskForCurrentGraph();
+        if (t) { graphTasks = [t]; graphTaskPos = 0; }
+      }
+      renderActiveTask();
+    }
+
+    function updateTaskScoreBadge() {
+      const all = [...defaultTasks, ...graphTasks];
+      const total = all.filter(t => t.answered && !t.revealed).length;
+      const ok = all.filter(t => t.answered && !t.revealed && t.isCorrect).length;
+      const badge = document.getElementById('taskScoreBadge');
+      if (total === 0) {
+        badge.classList.add('hidden');
+      } else {
+        badge.textContent = `Wynik: ${ok}/${total}`;
+        badge.classList.remove('hidden');
+      }
+    }
+
+    function renderActiveTask() {
+      document.getElementById('tabTaskDefault').className = taskTab === 'default'
+        ? 'px-2.5 py-1 rounded-md bg-white text-zinc-900 font-medium shadow-sm transition'
+        : 'px-2.5 py-1 rounded-md text-zinc-500 hover:text-zinc-900 transition';
+      document.getElementById('tabTaskGraph').className = taskTab === 'graph'
+        ? 'px-2.5 py-1 rounded-md bg-white text-zinc-900 font-medium shadow-sm transition'
+        : 'px-2.5 py-1 rounded-md text-zinc-500 hover:text-zinc-900 transition';
+
+      updateTaskScoreBadge();
+
+      const list = getActiveTaskList();
+      const pos = getActiveTaskPos();
+      const task = getActiveTask();
+      const revealBtn = document.getElementById('btnTaskReveal');
+
+      if (!task) {
+        revealBtn.classList.add('hidden');
+        document.getElementById('taskCounterTag').textContent = '0 / 0';
+        document.getElementById('btnTaskPrev').disabled = true;
+        document.getElementById('btnTaskNext').disabled = true;
+        document.getElementById('taskHistoryDots').innerHTML = '';
+        document.getElementById('taskPrompt').textContent = 'Dodaj światy na grafie lub wybierz szablon w menu Graf.';
+        document.getElementById('taskInputTF').classList.add('hidden');
+        document.getElementById('taskInputSelect').classList.add('hidden');
+        document.getElementById('taskInputProps').classList.add('hidden');
+        document.getElementById('taskFeedbackBox').classList.add('hidden');
+        showBottomCard('task');
+        scheduleUrlSync();
+        return;
+      }
+
+      loadModelData(task.modelData, false);
+      revealBtn.classList.toggle('hidden', task.answered);
+
+      document.getElementById('taskCounterTag').textContent =
+        taskTab === 'default' ? `${pos + 1} / ${list.length}` : `#${pos + 1}`;
+      document.getElementById('btnTaskPrev').disabled = (pos <= 0);
+      document.getElementById('btnTaskNext').disabled = (taskTab === 'default' && pos >= list.length - 1);
+      document.getElementById('btnTaskContinue').disabled = (taskTab === 'default' && pos >= list.length - 1);
+      document.getElementById('btnTaskContinue').textContent =
+        (taskTab === 'graph' && pos === list.length - 1) ? 'Nowe pytanie →' : 'Następne →';
+
+      const dotsEl = document.getElementById('taskHistoryDots');
+      dotsEl.innerHTML = list.map((t, i) => {
+        let color = 'bg-zinc-200 hover:bg-zinc-300';
+        if (t.answered) {
+          color = t.revealed ? 'bg-amber-400' : (t.isCorrect ? 'bg-emerald-500' : 'bg-rose-500');
+        }
+        const ring = i === pos ? 'ring-2 ring-zinc-900 ring-offset-2' : '';
+        return `<button data-dot="${i}" onclick="jumpToTask(${i})" title="Zadanie ${i + 1}" class="w-2.5 h-2.5 rounded-full shrink-0 transition ${color} ${ring}"></button>`;
+      }).join('');
+      const activeDot = dotsEl.querySelector(`[data-dot="${pos}"]`);
+      if (activeDot) activeDot.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+
+      document.getElementById('taskInputTF').classList.add('hidden');
+      document.getElementById('taskInputSelect').classList.add('hidden');
+      document.getElementById('taskInputProps').classList.add('hidden');
+      document.getElementById('taskFeedbackBox').classList.add('hidden');
+
+      const promptEl = document.getElementById('taskPrompt');
+      if (task.type === 'props') {
+        document.getElementById('formulaBarWrap').classList.add('hidden');
+        promptEl.textContent = 'Które własności spełnia relacja pokazana na grafie?';
+      } else {
+        document.getElementById('formulaBarWrap').classList.remove('hidden');
+        formulaInput.value = task.formula;
+        updateFormulaPreview(task.formula);
+        const fChip = renderInlineFormulaChip(task.formula);
+
+        if (task.type === 'tf') {
+          promptEl.innerHTML = `Czy w świecie <span class="font-mono font-semibold">${task.world}</span> zachodzi ${fChip}?`;
+          if (!task.answered) cy.getElementById(task.world).addClass('sim-active');
+        } else {
+          promptEl.innerHTML = `Wskaż na grafie wszystkie światy, w których zachodzi ${fChip} <span class="text-zinc-500 font-normal">(jeśli żaden — kliknij Sprawdź)</span>.`;
+          task.pickedWorlds.forEach(wid => {
+            if (!task.answered) cy.getElementById(wid).addClass('task-picked');
+          });
+        }
+      }
+
+      if (task.answered) {
+        applyTaskAnswerVisuals(task);
+        const badge = document.getElementById('taskFeedbackBadge');
+        if (task.revealed) {
+          badge.textContent = 'Rozwiązanie';
+          badge.className = 'text-[11px] font-medium px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200 shrink-0';
+        } else {
+          badge.textContent = task.isCorrect ? 'Dobrze' : 'Błąd';
+          badge.className = task.isCorrect
+            ? 'text-[11px] font-medium px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0'
+            : 'text-[11px] font-medium px-2 py-0.5 rounded-md bg-rose-50 text-rose-700 border border-rose-200 shrink-0';
+        }
+        document.getElementById('taskFeedbackText').textContent = task.feedbackText;
+        document.getElementById('btnTaskExplain').classList.toggle('hidden', !task.showExplain);
+        document.getElementById('taskFeedbackBox').classList.remove('hidden');
+      } else {
+        if (task.type === 'tf') document.getElementById('taskInputTF').classList.remove('hidden');
+        else if (task.type === 'select') {
+          updateTaskPickedSummary();
+          document.getElementById('taskInputSelect').classList.remove('hidden');
+        } else if (task.type === 'props') {
+          renderTaskPropChips();
+          document.getElementById('taskInputProps').classList.remove('hidden');
+        }
+      }
+
+      showBottomCard('task');
+      scheduleUrlSync();
+    }
+
+    function applyTaskAnswerVisuals(task) {
+      clearSimClasses();
+      if (!task.visualHighlight) return;
+      (task.visualHighlight.trueNodes || []).forEach(id => cy.getElementById(id).addClass('sim-true'));
+      (task.visualHighlight.falseNodes || []).forEach(id => cy.getElementById(id).addClass('sim-false'));
+      (task.visualHighlight.falseEdges || []).forEach(id => { if (id) cy.getElementById(id).addClass('edge-false'); });
+    }
+
+    function jumpToTask(idx) {
+      const list = getActiveTaskList();
+      if (idx < 0 || idx >= list.length) return;
+      if (taskTab === 'default') defaultTaskPos = idx;
+      else graphTaskPos = idx;
+      renderActiveTask();
+    }
+
+    function prevTask() {
+      if (taskTab === 'default' && defaultTaskPos > 0) { defaultTaskPos--; renderActiveTask(); }
+      else if (taskTab === 'graph' && graphTaskPos > 0) { graphTaskPos--; renderActiveTask(); }
+    }
+
+    function nextTask() {
+      if (taskTab === 'default') {
+        if (defaultTaskPos < defaultTasks.length - 1) { defaultTaskPos++; renderActiveTask(); }
+      } else {
+        if (graphTaskPos < graphTasks.length - 1) {
+          graphTaskPos++;
+          renderActiveTask();
+        } else {
+          const t = buildTaskForCurrentGraph();
+          if (t) {
+            graphTasks.push(t);
+            graphTaskPos = graphTasks.length - 1;
+            renderActiveTask();
+          }
+        }
+      }
+    }
+
+    function retryCurrentTask() {
+      const task = getActiveTask();
+      if (!task) return;
+      task.answered = false;
+      task.revealed = false;
+      task.isCorrect = null;
+      task.pickedWorlds.clear();
+      task.pickedProps.clear();
+      task.feedbackText = '';
+      task.visualHighlight = null;
+      renderActiveTask();
+    }
+
+    function revealCurrentTaskSolution() {
+      const task = getActiveTask();
+      if (!task || task.answered) return;
+
+      if (task.type === 'tf' && currentAst) {
+        const actual = evalSilent(currentAst, task.world);
+        task.answered = true;
+        task.revealed = true;
+        task.showExplain = true;
+        task.feedbackText = actual
+          ? `W ${task.world} formuła ${task.formula} jest prawdziwa.`
+          : `W ${task.world} formuła ${task.formula} jest fałszywa.`;
+        task.visualHighlight = actual ? { trueNodes: [task.world] } : { falseNodes: [task.world] };
+        renderActiveTask();
+      } else if (task.type === 'select' && currentAst) {
+        const trueNodes = [], falseNodes = [];
+        cy.nodes().forEach(n => (evalSilent(currentAst, n.id()) ? trueNodes : falseNodes).push(n.id()));
+        trueNodes.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+        task.answered = true;
+        task.revealed = true;
+        task.showExplain = false;
+        task.feedbackText = trueNodes.length
+          ? `Formuła ${task.formula} zachodzi w: ${trueNodes.join(', ')}. (2× klik na świat uruchamia analizę.)`
+          : `Formuła ${task.formula} nie zachodzi w żadnym świecie (∅).`;
+        task.visualHighlight = { trueNodes, falseNodes };
+        renderActiveTask();
+      } else if (task.type === 'props') {
+        const analysis = analyzeRelationProperties();
+        const labelsOk = PROP_DEFS.filter(p => analysis[p.key].ok).map(p => p.label);
+        task.answered = true;
+        task.revealed = true;
+        task.showExplain = false;
+        task.feedbackText = labelsOk.length
+          ? `Spełnione własności: ${labelsOk.join(', ')}.`
+          : 'Ta relacja nie spełnia żadnej z wymienionych własności.';
+        task.visualHighlight = null;
+        renderActiveTask();
+      }
+    }
+
+    function updateTaskPickedSummary() {
+      const task = getActiveTask();
+      if (!task) return;
+      const list = Array.from(task.pickedWorlds).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+      document.getElementById('taskPickedSummary').textContent = list.length ? `Wybrane: ${list.join(', ')}` : 'Wybrane: brak (∅)';
+    }
+
+    function renderTaskPropChips() {
+      const task = getActiveTask();
+      if (!task) return;
+      document.getElementById('taskPropChips').innerHTML = PROP_DEFS.map(p => {
+        const on = task.pickedProps.has(p.key);
+        const cls = on ? 'bg-zinc-900 text-white border-zinc-900' : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400';
+        return `<button onclick="toggleTaskProp('${p.key}')" class="px-2.5 py-1 rounded-lg border text-xs font-medium transition ${cls}">${p.label}</button>`;
+      }).join('');
+    }
+
+    function toggleTaskProp(key) {
+      const task = getActiveTask();
+      if (!task || task.answered) return;
+      if (task.pickedProps.has(key)) task.pickedProps.delete(key);
+      else task.pickedProps.add(key);
+      renderTaskPropChips();
+    }
+
+    function submitTaskTF(userAnswer) {
+      const task = getActiveTask();
+      if (!task || task.answered || !currentAst) return;
+      const actual = evalSilent(currentAst, task.world);
+      task.answered = true;
+      task.revealed = false;
+      task.isCorrect = (userAnswer === actual);
+      task.showExplain = true;
+      task.feedbackText = actual
+        ? `W ${task.world} formuła ${task.formula} jest prawdziwa.`
+        : `W ${task.world} formuła ${task.formula} jest fałszywa.`;
+      task.visualHighlight = actual ? { trueNodes: [task.world] } : { falseNodes: [task.world] };
+      renderActiveTask();
+    }
+
+    function submitTaskSelect() {
+      const task = getActiveTask();
+      if (!task || task.answered || !currentAst) return;
+      const expected = new Set();
+      const trueNodes = [], falseNodes = [];
+      cy.nodes().forEach(n => {
+        if (evalSilent(currentAst, n.id())) { expected.add(n.id()); trueNodes.push(n.id()); }
+        else falseNodes.push(n.id());
+      });
+
+      const ok = expected.size === task.pickedWorlds.size && [...expected].every(x => task.pickedWorlds.has(x));
+      const expList = Array.from(expected).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+
+      task.answered = true;
+      task.revealed = false;
+      task.isCorrect = ok;
+      task.showExplain = false;
+      task.feedbackText = expList.length
+        ? `Formuła ${task.formula} zachodzi dokładnie w: ${expList.join(', ')}. (2× klik na świat uruchamia analizę.)`
+        : `Formuła ${task.formula} nie zachodzi w żadnym świecie (∅).`;
+      task.visualHighlight = { trueNodes, falseNodes };
+      renderActiveTask();
+    }
+
+    function submitTaskProps() {
+      const task = getActiveTask();
+      if (!task || task.answered) return;
+      const analysis = analyzeRelationProperties();
+      const expectedSet = new Set(PROP_DEFS.filter(p => analysis[p.key].ok).map(p => p.key));
+      const ok = expectedSet.size === task.pickedProps.size && [...expectedSet].every(x => task.pickedProps.has(x));
+
+      const labelsOk = PROP_DEFS.filter(p => expectedSet.has(p.key)).map(p => p.label);
+      let msg = labelsOk.length ? `Spełnione: ${labelsOk.join(', ')}.` : 'Ta relacja nie spełnia żadnej z tych własności.';
+      const visualHighlight = { falseNodes: [], falseEdges: [] };
+
+      if (!ok) {
+        const wrongPicked = PROP_DEFS.find(p => task.pickedProps.has(p.key) && !expectedSet.has(p.key));
+        const missed = PROP_DEFS.find(p => !task.pickedProps.has(p.key) && expectedSet.has(p.key));
+        if (wrongPicked) {
+          const info = analysis[wrongPicked.key];
+          msg += ` Dlaczego nie „${wrongPicked.label}”? ${info.reason}`;
+          visualHighlight.falseNodes = info.badNodes;
+          visualHighlight.falseEdges = info.badEdges;
+        } else if (missed) {
+          msg += ` Pominięto „${missed.label}”: ${analysis[missed.key].reason}`;
+        }
+      }
+
+      task.answered = true;
+      task.revealed = false;
+      task.isCorrect = ok;
+      task.showExplain = false;
+      task.feedbackText = msg;
+      task.visualHighlight = visualHighlight;
+      renderActiveTask();
+    }
+
+    function explainCurrentTask() {
+      const task = getActiveTask();
+      if (task && task.world) startFormulaSimulation(task.world);
+    }
+
+    // =========================================================
+    // MACIERZ SĄSIEDZTWA
+    // =========================================================
+    function findPathsOfLength(start, end, length) {
+      const paths = [];
+      function dfs(curr, path) {
+        if (path.length - 1 === length) {
+          if (curr === end) paths.push([...path]);
+          return;
+        }
+        for (const next of getSuccessors(curr)) {
+          path.push(next);
+          dfs(next, path);
+          path.pop();
+        }
+      }
+      dfs(start, [start]);
+      return paths;
+    }
+
+    function toggleMatrixPanel(forceState) {
+      matrixOpen = typeof forceState === 'boolean' ? forceState : !matrixOpen;
+      document.getElementById('matrixPanel').classList.toggle('hidden', !matrixOpen);
+      document.getElementById('btnMatrix').className = matrixOpen
+        ? 'px-3 py-1.5 rounded-lg text-xs font-medium bg-zinc-900 text-white transition'
+        : 'px-3 py-1.5 rounded-lg text-xs font-medium text-zinc-700 hover:bg-zinc-100 transition';
+      if (matrixOpen) { toggleGrafPopover(false); renderMatrixTable(); }
+      else if (simMode === 'matrix') exitVisualMode();
+      scheduleUrlSync();
+    }
+
+    function setMatrixPower(pow) {
+      matrixPower = pow;
+      [1, 2, 3].forEach(p => {
+        document.getElementById(`matPow${p}`).className = p === pow
+          ? 'py-1 rounded-md bg-white text-zinc-900 shadow-sm transition'
+          : 'py-1 rounded-md text-zinc-500 hover:text-zinc-900 transition';
+      });
+      if (simMode === 'matrix') exitVisualMode();
+      renderMatrixTable();
+      scheduleUrlSync();
+    }
+
+    function setMatrixHintText(text) {
+      document.getElementById('matrixSubHint').innerHTML = `<span class="truncate">${text}</span>`;
+    }
+
+    function renderMatrixTable(filledUpTo = null, activeCell = null) {
+      const wrap = document.getElementById('matrixTableWrap');
+      const ids = getSortedWorldIds();
+      document.getElementById('btnMatrixSim').disabled = (ids.length === 0);
+      if (ids.length === 0) {
+        wrap.innerHTML = '<div class="text-xs text-zinc-400 py-4">Dodaj światy na grafie.</div>';
+        return;
+      }
+
+      let html = '<table class="border-collapse font-mono text-xs">';
+      html += '<thead><tr><th class="p-1 text-zinc-400 font-normal text-[10px]">z \\ do</th>';
+      ids.forEach(c => { html += `<th class="p-1 text-zinc-500 font-semibold w-8 text-center">${c}</th>`; });
+      html += '</tr></thead><tbody>';
+
+      let cellIdx = 0;
+      ids.forEach((rowId, r) => {
+        html += `<tr><td class="p-1 text-zinc-500 font-semibold pr-2">${rowId}</td>`;
+        ids.forEach((colId, c) => {
+          const paths = findPathsOfLength(rowId, colId, matrixPower);
+          const count = paths.length;
+          const isFilled = filledUpTo === null || cellIdx <= filledUpTo;
+          const isActive = activeCell && activeCell.r === r && activeCell.c === c;
+
+          let cellCls = 'border border-zinc-200 w-8 h-8 text-center cursor-pointer transition-colors ';
+          if (isActive) cellCls += 'bg-amber-200 text-amber-950 font-bold';
+          else if (!isFilled) cellCls += 'bg-zinc-50 text-zinc-300';
+          else if (count > 0) cellCls += 'bg-emerald-50 text-emerald-700 font-semibold hover:bg-emerald-100';
+          else cellCls += 'bg-white text-zinc-400 hover:bg-zinc-100';
+
+          html += `<td class="${cellCls}"
+            onmouseenter="previewMatrixCell('${rowId}', '${colId}')"
+            onmouseleave="clearMatrixHoverPreview()"
+            onclick="previewMatrixCell('${rowId}', '${colId}', true)">${isFilled ? count : '·'}</td>`;
+          cellIdx++;
+        });
+        html += '</tr>';
+      });
+
+      html += '</tbody></table>';
+      wrap.innerHTML = html;
+    }
+
+    function highlightPathsOnGraph(fromId, toId, paths) {
+      clearSimClasses();
+      const nodeStates = { [fromId]: 'sim-origin', [toId]: 'sim-active' };
+      const edgeStates = {};
+
+      if (paths.length > 0) {
+        paths.forEach(path => {
+          for (let i = 0; i < path.length - 1; i++) {
+            const eid = getEdgeId(path[i], path[i + 1]);
+            if (eid) edgeStates[eid] = 'edge-true';
+            if (i > 0 && path[i] !== fromId && path[i] !== toId) nodeStates[path[i]] = 'sim-mid';
+          }
+        });
+        nodeStates[toId] = 'sim-true';
+      } else {
+        nodeStates[toId] = 'sim-false';
+      }
+
+      for (const [nid, cls] of Object.entries(nodeStates)) cy.getElementById(nid).addClass(cls);
+      cy.getElementById(fromId).addClass('sim-origin');
+      for (const [eid, cls] of Object.entries(edgeStates)) cy.getElementById(eid).addClass(cls);
+    }
+
+    function previewMatrixCell(fromId, toId, pinExplanation = false) {
+      if (simMode === 'matrix') return;
+      const paths = findPathsOfLength(fromId, toId, matrixPower);
+      highlightPathsOnGraph(fromId, toId, paths);
+      const msg = paths.length === 0
+        ? `${fromId} → ${toId}: brak tras długości ${matrixPower}`
+        : `${fromId} → ${toId}: ${paths.length} (${paths.slice(0, 3).map(p => p.join('→')).join(', ')}${paths.length > 3 ? '…' : ''})`;
+      setMatrixHintText(msg);
+
+      if (pinExplanation) {
+        document.getElementById('simStepTag').textContent = `(${fromId}, ${toId}) w A${matrixPower === 1 ? '' : matrixPower === 2 ? '²' : '³'}`;
+        document.getElementById('simVerdictTag').classList.add('hidden');
+        document.getElementById('simExplanation').textContent = buildMatrixStepMessage(fromId, toId, matrixPower, paths);
+        document.getElementById('simControls').classList.add('hidden');
+        document.getElementById('btnCloseSim').textContent = tasksOpen ? 'Wróć do zadania' : 'Zamknij';
+        showBottomCard('sim');
+      }
+    }
+
+    function clearMatrixHoverPreview() {
+      if (simMode) return;
+      clearSimClasses();
+      const t = getActiveTask();
+      if (tasksOpen && t && t.answered) applyTaskAnswerVisuals(t);
+      setMatrixHintText('Najedź na pole, aby podejrzeć trasy na grafie');
+    }
+
+    function buildMatrixStepMessage(fromId, toId, pow, paths) {
+      if (pow === 1) {
+        return paths.length > 0
+          ? `Połączenie ${fromId} → ${toId}: istnieje bezpośrednia strzałka, więc wpisujemy 1.`
+          : `Połączenie ${fromId} → ${toId}: brak bezpośredniej strzałki, więc wpisujemy 0.`;
+      }
+      const krokTxt = pow === 2 ? '2 krokach' : '3 krokach';
+      if (paths.length === 0) return `Trasy w ${krokTxt} z ${fromId} do ${toId}: brak takiej drogi, wpisujemy 0.`;
+      const list = paths.slice(0, 4).map(p => p.join(' → ')).join(', ');
+      return `Trasy w ${krokTxt} z ${fromId} do ${toId}: znaleziono ${paths.length} (${list}${paths.length > 4 ? '…' : ''}), więc wpisujemy ${paths.length}.`;
+    }
+
+    function startMatrixSimulation() {
+      stopPlay();
+      cancelConnecting(true);
+      clearSelection();
+      highlightSubformula(null);
+      const ids = getSortedWorldIds();
+      if (ids.length === 0) return;
+
+      const steps = [];
+      let idx = 0;
+      ids.forEach((rowId, r) => {
+        ids.forEach((colId, c) => {
+          const paths = findPathsOfLength(rowId, colId, matrixPower);
+          steps.push({ cellIdx: idx++, r, c, fromId: rowId, toId: colId, paths, message: buildMatrixStepMessage(rowId, colId, matrixPower, paths) });
+        });
+      });
+
+      simMode = 'matrix';
+      simSteps = steps;
+      document.getElementById('simVerdictTag').classList.add('hidden');
+      document.getElementById('simControls').classList.remove('hidden');
+      document.getElementById('btnCloseSim').textContent = tasksOpen ? 'Wróć do zadania' : 'Zamknij';
+      showBottomCard('sim');
+      goToStep(0);
+    }
+
+    // =========================================================
+    // WSPÓLNY ODTWARZACZ KROKÓW
+    // =========================================================
+    function clearSimClasses() {
+      cy.nodes().removeClass('sim-active sim-true sim-false sim-origin sim-mid task-picked');
+      cy.edges().removeClass('edge-checking edge-active edge-true edge-false');
+    }
+
+    function showBottomCard(mode) {
+      document.getElementById('bottomTaskCard').classList.toggle('hidden', mode !== 'task');
+      document.getElementById('bottomSimCard').classList.toggle('hidden', mode !== 'sim');
+      document.getElementById('bottomConnectCard').classList.toggle('hidden', mode !== 'connect');
+      document.getElementById('bottomWorldCard').classList.toggle('hidden', mode !== 'world');
+      document.getElementById('bottomEdgeCard').classList.toggle('hidden', mode !== 'edge');
+      document.getElementById('bottomIdleHint').classList.toggle('hidden', mode !== 'idle');
+    }
+
+    function exitVisualMode() {
+      stopPlay();
+      clearSimClasses();
+      highlightSubformula(null);
+      simMode = null;
+      simSteps = [];
+      currentStepIdx = -1;
+      if (matrixOpen) renderMatrixTable();
+
+      if (tasksOpen) {
+        const t = getActiveTask();
+        if (t && t.answered) applyTaskAnswerVisuals(t);
+        else if (t && t.type === 'tf' && t.world) cy.getElementById(t.world).addClass('sim-active');
+        showBottomCard('task');
+      } else if (connectSourceId) showBottomCard('connect');
+      else if (selectedWorldId) showBottomCard('world');
+      else if (selectedEdgeId) showBottomCard('edge');
+      else showBottomCard('idle');
+    }
+
+    function updateSimButtons() {
+      const isLast = currentStepIdx >= simSteps.length - 1;
+      document.getElementById('btnSimPrev').disabled = currentStepIdx <= 0;
+      document.getElementById('btnSimNext').disabled = isLast;
+      document.getElementById('btnSimEnd').disabled = isLast;
+      if (!playTimer) document.getElementById('btnPlayPause').textContent = isLast ? 'Od nowa' : 'Auto';
+    }
+
+    function goToStep(idx) {
+      if (idx < 0 || idx >= simSteps.length) return;
+      currentStepIdx = idx;
+      const step = simSteps[idx];
+
+      if (simMode === 'formula') {
+        clearSimClasses();
+        for (const [wId, cls] of Object.entries(step.nodeStates)) cy.getElementById(wId).addClass(cls);
+        if (step.activeWorld) cy.getElementById(step.activeWorld).addClass('sim-active');
+        for (const [eId, cls] of Object.entries(step.edgeStates)) cy.getElementById(eId).addClass(cls);
+        highlightSubformula(step.nodeId, step.focusState);
+        document.getElementById('simStepTag').textContent = `Krok ${idx + 1} / ${simSteps.length}`;
+        document.getElementById('simExplanation').textContent = step.message;
+      } else if (simMode === 'matrix') {
+        highlightPathsOnGraph(step.fromId, step.toId, step.paths);
+        renderMatrixTable(step.cellIdx, { r: step.r, c: step.c });
+        document.getElementById('simStepTag').textContent = `Pole ${idx + 1} / ${simSteps.length} (${step.fromId}, ${step.toId})`;
+        document.getElementById('simExplanation').textContent = step.message;
+      }
+      updateSimButtons();
+    }
+
+    function nextStep() { if (currentStepIdx < simSteps.length - 1) goToStep(currentStepIdx + 1); else stopPlay(); }
+    function prevStep() { stopPlay(); if (currentStepIdx > 0) goToStep(currentStepIdx - 1); }
+    function jumpToLastStep() { stopPlay(); if (simSteps.length > 0) goToStep(simSteps.length - 1); }
+
+    function togglePlay() {
+      if (playTimer) { stopPlay(); }
+      else {
+        if (currentStepIdx >= simSteps.length - 1) goToStep(0);
+        document.getElementById('btnPlayPause').textContent = 'Pauza';
+        playTimer = setInterval(() => {
+          if (currentStepIdx < simSteps.length - 1) goToStep(currentStepIdx + 1);
+          else stopPlay();
+        }, simMode === 'matrix' ? 850 : 1200);
+      }
+    }
+
+    function stopPlay() {
+      if (playTimer) { clearInterval(playTimer); playTimer = null; }
+      updateSimButtons();
+    }
+
+    // =========================================================
+    // EDYTOR GRAFU
+    // =========================================================
+    function updateGraphActionButtons() {
+      const btnClear = document.getElementById('btnClearGraph');
+      if (btnClear) btnClear.disabled = (cy.elements().length === 0);
+    }
+
+    function getKnownVariables() {
+      const set = new Set(['p', 'q', 'r']);
+      cy.nodes().forEach(n => {
+        const v = n.data('vars') || {};
+        Object.keys(v).forEach(k => { if (v[k]) set.add(k); });
+      });
+      if (currentAst) Object.values(astById).forEach(node => { if (node.type === 'VAR') set.add(node.name); });
+      return Array.from(set).sort();
+    }
+
+    function formatNodeLabel(id, vars) {
+      const trueVars = Object.keys(vars || {}).filter(k => vars[k]).sort();
+      return trueVars.length ? `${id}\n${trueVars.join(' ')}` : id;
+    }
+
+    function loadModelData(modelObj, fit = true) {
+      cy.elements().remove();
+      clearSelection();
+      clearSimClasses();
+      modelObj.nodes.forEach(n => {
+        cy.add({
+          group: 'nodes',
+          data: { id: n.id, vars: { ...n.vars }, displayLabel: formatNodeLabel(n.id, n.vars) },
+          position: { x: n.x, y: n.y }
+        });
+      });
+      modelObj.edges.forEach(([s, t]) => {
+        cy.add({ group: 'edges', data: { id: `e_${s}_${t}`, source: s, target: t } });
+      });
+      worldCounter = modelObj.nodes.length;
+      if (fit && modelObj.nodes.length > 0) cy.fit(null, 150);
+      updateGraphActionButtons();
+      if (matrixOpen) renderMatrixTable();
+    }
+
+    function loadNamedPreset(key) {
+      saveUndoPoint();
+      toggleGrafPopover(false);
+      loadModelData(PRESET_MODELS[key], true);
+      if (key === 'main4') formulaInput.value = '□(p → ◇r)';
+      else if (key === 'deadEnd3' || key === 'split3') formulaInput.value = '□◇p';
+      updateFormulaPreview();
+      markGraphModified();
+
+      if (tasksOpen) {
+        taskTab = 'graph';
+        const t = buildTaskForCurrentGraph();
+        graphTasks = t ? [t] : [];
+        graphTaskPos = 0;
+        renderActiveTask();
+      } else {
+        scheduleUrlSync();
+      }
+    }
+
+    function addWorld(x, y, customId = null, customVars = null, recordUndo = true) {
+      if (recordUndo) saveUndoPoint();
+      exitVisualMode();
+      let id = customId;
+      if (!id) {
+        while (cy.getElementById(`w${worldCounter}`).length > 0) worldCounter++;
+        id = `w${worldCounter++}`;
+      }
+      const vars = customVars ? { ...customVars } : {};
+      cy.add({ group: 'nodes', data: { id, vars, displayLabel: formatNodeLabel(id, vars) }, position: { x, y } });
+      updateGraphActionButtons();
+      if (matrixOpen) renderMatrixTable();
+      if (recordUndo) { markGraphModified(); scheduleUrlSync(); }
+      return id;
+    }
+
+    function addRelation(src, tgt, recordUndo = true) {
+      if (hasEdge(src, tgt)) return false;
+      if (recordUndo) saveUndoPoint();
+      cy.add({ group: 'edges', data: { id: `e_${src}_${tgt}`, source: src, target: tgt } });
+      if (recordUndo) {
+        markGraphModified();
+        exitVisualMode();
+        if (matrixOpen) renderMatrixTable();
+        scheduleUrlSync();
+      }
+      return true;
+    }
+
+    function clearSelection() {
+      cy.nodes().removeClass('selected-world');
+      cy.edges().removeClass('selected-edge');
+      selectedWorldId = null;
+      selectedEdgeId = null;
+    }
+
+    function startConnectingFromSelected() {
+      if (!selectedWorldId) return;
+      connectSourceId = selectedWorldId;
+      cy.nodes().removeClass('selected-world connecting-source');
+      cy.getElementById(connectSourceId).addClass('connecting-source');
+      document.getElementById('connectHintText').textContent =
+        `Połącz z ${connectSourceId} → kliknij cel (klik w ${connectSourceId} = pętla)`;
+      showBottomCard('connect');
+    }
+
+    function cancelConnecting(silent = false) {
+      if (!connectSourceId) return;
+      const prev = connectSourceId;
+      connectSourceId = null;
+      cy.nodes().removeClass('connecting-source');
+      if (!silent) selectWorld(prev);
+    }
+
+    function selectWorld(id) {
+      cancelConnecting(true);
+      clearSelection();
+      if (id && cy.getElementById(id).length > 0) {
+        selectedWorldId = id;
+        cy.getElementById(id).addClass('selected-world');
+        updateWorldCard();
+        showBottomCard('world');
+      } else if (!simMode && !tasksOpen) {
+        showBottomCard('idle');
+      }
+    }
+
+    function selectEdge(edgeId) {
+      cancelConnecting(true);
+      clearSelection();
+      const edge = cy.getElementById(edgeId);
+      if (edge.length > 0) {
+        selectedEdgeId = edgeId;
+        edge.addClass('selected-edge');
+        document.getElementById('edgeCardLabel').textContent = `${edge.data('source')} → ${edge.data('target')}`;
+        showBottomCard('edge');
+      } else if (!simMode && !tasksOpen) {
+        showBottomCard('idle');
+      }
+    }
+
+    function updateWorldCard() {
+      if (!selectedWorldId) return;
+      const node = cy.getElementById(selectedWorldId);
+      if (node.length === 0) return;
+
+      const vars = node.data('vars') || {};
+      document.getElementById('worldCardName').textContent = selectedWorldId;
+      document.getElementById('worldRelStats').textContent =
+        `wych: ${getSuccessors(selectedWorldId).length} · wch: ${getPredecessors(selectedWorldId).length}`;
+
+      document.getElementById('worldVarsWrap').innerHTML = getKnownVariables().map(v => {
+        const active = !!vars[v];
+        const col = getVarColor(v);
+        const style = active
+          ? `border-color:${col};color:${col};background-color:${col}15`
+          : `border-color:#e4e4e7;color:#a1a1aa;background-color:#ffffff`;
+        return `<button onclick="toggleVar('${v}')" style="${style}" class="w-6 h-6 rounded-md text-xs font-mono font-semibold border transition flex items-center justify-center">${v}</button>`;
+      }).join('');
+    }
+
+    function toggleVar(letter) {
+      if (!selectedWorldId || !/^[a-z]$/.test(letter)) return;
+      saveUndoPoint();
+      exitVisualMode();
+      const node = cy.getElementById(selectedWorldId);
+      const vars = node.data('vars') || {};
+      vars[letter] = !vars[letter];
+      if (!vars[letter]) delete vars[letter];
+      node.data('vars', vars);
+      node.data('displayLabel', formatNodeLabel(selectedWorldId, vars));
+      markGraphModified();
+      updateWorldCard();
+      scheduleUrlSync();
+    }
+
+    const addFactInput = document.getElementById('addFactInput');
+    addFactInput.addEventListener('input', () => {
+      const ch = addFactInput.value.toLowerCase().trim();
+      if (/^[a-z]$/.test(ch)) toggleVar(ch);
+      addFactInput.value = '';
+    });
+
+    function deleteSelectedElement() {
+      if (selectedWorldId) {
+        saveUndoPoint();
+        exitVisualMode();
+        cy.getElementById(selectedWorldId).remove();
+        clearSelection();
+        markGraphModified();
+        updateGraphActionButtons();
+        showBottomCard('idle');
+        if (matrixOpen) renderMatrixTable();
+        scheduleUrlSync();
+      } else if (selectedEdgeId) {
+        saveUndoPoint();
+        exitVisualMode();
+        cy.getElementById(selectedEdgeId).remove();
+        clearSelection();
+        markGraphModified();
+        updateGraphActionButtons();
+        showBottomCard('idle');
+        if (matrixOpen) renderMatrixTable();
+        scheduleUrlSync();
+      }
+    }
+
+    function clearGraphWithHistory() {
+      if (cy.elements().length === 0) return;
+      saveUndoPoint();
+      if (tasksOpen) toggleTasksPanel(false);
+      exitVisualMode();
+      cancelConnecting(true);
+      cy.elements().remove();
+      worldCounter = 0;
+      clearSelection();
+      markGraphModified();
+      updateGraphActionButtons();
+      showBottomCard('idle');
+      if (matrixOpen) renderMatrixTable();
+      scheduleUrlSync();
+    }
+
+    cy.on('tap', (evt) => {
+      toggleGrafPopover(false);
+      const activeTask = getActiveTask();
+
+      if (tasksOpen && activeTask && activeTask.type === 'select' && !activeTask.answered) {
+        if (evt.target.isNode()) {
+          const id = evt.target.id();
+          if (activeTask.pickedWorlds.has(id)) {
+            activeTask.pickedWorlds.delete(id);
+            evt.target.removeClass('task-picked');
+          } else {
+            activeTask.pickedWorlds.add(id);
+            evt.target.addClass('task-picked');
+          }
+          updateTaskPickedSummary();
+        }
+        return;
+      }
+
+      if (tasksOpen && activeTask) {
+        if (evt.target.isNode() && activeTask.answered && activeTask.type !== 'props') {
+          const id = evt.target.id();
+          const now = Date.now();
+          if (lastTapNodeId === id && (now - lastTapTime) < 340) {
+            lastTapNodeId = null;
+            startFormulaSimulation(id);
+            return;
+          }
+          lastTapNodeId = id;
+          lastTapTime = now;
+        }
+        return;
+      }
+
+      const isShift = evt.originalEvent && evt.originalEvent.shiftKey;
+
+      if (evt.target === cy) {
+        if (connectSourceId) { cancelConnecting(); return; }
+        if (selectedWorldId || selectedEdgeId) {
+          clearSelection();
+          if (!simMode) showBottomCard('idle');
+          return;
+        }
+        addWorld(evt.position.x, evt.position.y);
+        return;
+      }
+
+      if (evt.target.isEdge()) {
+        cancelConnecting(true);
+        exitVisualMode();
+        selectEdge(evt.target.id());
+        return;
+      }
+
+      if (evt.target.isNode()) {
+        const id = evt.target.id();
+        const now = Date.now();
+
+        if (connectSourceId) {
+          const src = connectSourceId;
+          cancelConnecting(true);
+          addRelation(src, id, true);
+          selectWorld(src);
+          return;
+        }
+
+        if (isShift && selectedWorldId) {
+          addRelation(selectedWorldId, id, true);
+          updateWorldCard();
+          return;
+        }
+
+        if (lastTapNodeId === id && (now - lastTapTime) < 320) {
+          lastTapNodeId = null;
+          lastTapTime = 0;
+          startFormulaSimulation(id);
+          return;
+        }
+        lastTapNodeId = id;
+        lastTapTime = now;
+
+        exitVisualMode();
+        selectWorld(id);
+      }
+    });
+
+    // =========================================================
+    // KLAWIATURA
+    // =========================================================
+    document.addEventListener('keydown', (e) => {
+      const inInput = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName);
+
+      if (!inInput && (e.metaKey || e.ctrlKey)) {
+        const k = e.key.toLowerCase();
+        if (k === 'z' && !e.shiftKey) { e.preventDefault(); performUndo(); return; }
+        if ((k === 'z' && e.shiftKey) || k === 'y') { e.preventDefault(); performRedo(); return; }
+      }
+
+      if (inInput) return;
+      const k = e.key.toLowerCase();
+
+      if (k === 'escape') {
+        if (connectSourceId) cancelConnecting();
+        else { clearSelection(); exitVisualMode(); toggleGrafPopover(false); }
+        return;
+      }
+
+      if (simSteps.length > 0) {
+        if (e.key === 'ArrowRight') { e.preventDefault(); nextStep(); return; }
+        if (e.key === 'ArrowLeft')  { e.preventDefault(); prevStep(); return; }
+      }
+
+      if (tasksOpen && !simMode) {
+        const task = getActiveTask();
+        if (e.key === 'ArrowRight') { e.preventDefault(); nextTask(); return; }
+        if (e.key === 'ArrowLeft')  { e.preventDefault(); prevTask(); return; }
+        if (task && !task.answered && task.type === 'tf') {
+          if (k === 't' || k === 'p') { submitTaskTF(true); return; }
+          if (k === 'f') { submitTaskTF(false); return; }
+        }
+        if (e.key === 'Enter' && task) {
+          e.preventDefault();
+          if (task.answered) nextTask();
+          else if (task.type === 'select') submitTaskSelect();
+          else if (task.type === 'props') submitTaskProps();
+          return;
+        }
+        return;
+      }
+
+      if (k === 'delete' || k === 'backspace') {
+        if (selectedWorldId || selectedEdgeId) { e.preventDefault(); deleteSelectedElement(); }
+      } else if (/^[a-z]$/.test(k) && !e.ctrlKey && !e.metaKey && !e.altKey && selectedWorldId && !connectSourceId) {
+        toggleVar(k);
+      }
+    });
+
+    // =========================================================
+    // MENU GRAF I DETERMINISTYCZNY GENERATOR
+    // =========================================================
+    function toggleGrafPopover(forceState) {
+      const pop = document.getElementById('grafPopover');
+      const next = typeof forceState === 'boolean' ? forceState : pop.classList.contains('hidden');
+      pop.classList.toggle('hidden', !next);
+      document.getElementById('btnGraf').className = next
+        ? 'px-3 py-1.5 rounded-lg text-xs font-medium bg-zinc-900 text-white transition'
+        : 'px-3 py-1.5 rounded-lg text-xs font-medium text-zinc-700 hover:bg-zinc-100 transition';
+      if (next && matrixOpen) toggleMatrixPanel(false);
+    }
+
+    function updateMaxRSlider() {
+      const n = parseInt(document.getElementById('genWSlider').value, 10);
+      const s = document.getElementById('genRSlider');
+      s.max = n * n;
+      if (parseInt(s.value, 10) > n * n) { s.value = n * n; document.getElementById('genRVal').textContent = n * n; }
+    }
+
+    function getSeedRng(advanceAfter = true) {
+      const inp = document.getElementById('genSeedInput');
+      const seed = parseInt(inp.value, 10) || 1;
+      if (advanceAfter) inp.value = seed + 1;
+      return mulberry32(seed);
+    }
+
+    function generateRandomGraph(recordUndo = true) {
+      if (recordUndo) saveUndoPoint();
+      const rng = getSeedRng(true);
+
+      exitVisualMode();
+      cancelConnecting(true);
+      clearSelection();
+      cy.elements().remove();
+
+      const n = parseInt(document.getElementById('genWSlider').value, 10);
+      const targetEdges = parseInt(document.getElementById('genRSlider').value, 10);
+      const propT = document.getElementById('propT').checked;
+      const propD = document.getElementById('propD').checked;
+      const propB = document.getElementById('propB').checked;
+      const prop4 = document.getElementById('prop4').checked;
+
+      const varsPool = getKnownVariables().slice(0, 3);
+      const ids = [];
+      for (let i = 0; i < n; i++) {
+        const id = `w${i}`;
+        ids.push(id);
+        const vObj = {};
+        varsPool.forEach(v => { if (rng() < 0.5) vObj[v] = true; });
+        const angle = (2 * Math.PI * i) / n - Math.PI / 2;
+        addWorld(360 + Math.cos(angle) * 150, 290 + Math.sin(angle) * 120, id, vObj, false);
+      }
+      worldCounter = n;
+
+      const edgeSet = new Set();
+      const pairs = [];
+      for (const a of ids) for (const b of ids) pairs.push([a, b]);
+      for (let i = pairs.length - 1; i > 0; i--) {
+        const j = Math.floor(rng() * (i + 1));
+        [pairs[i], pairs[j]] = [pairs[j], pairs[i]];
+      }
+      for (let i = 0; i < Math.min(targetEdges, pairs.length); i++) edgeSet.add(`${pairs[i][0]}|${pairs[i][1]}`);
+
+      let changed = true, guard = 0;
+      while (changed && guard < 10) {
+        changed = false; guard++;
+        const addP = (a, b) => { const k = `${a}|${b}`; if (!edgeSet.has(k)) { edgeSet.add(k); changed = true; } };
+        if (propT) for (const w of ids) addP(w, w);
+        if (propD) for (const w of ids) if (!ids.some(v => edgeSet.has(`${w}|${v}`))) addP(w, ids[Math.floor(rng() * ids.length)]);
+        if (propB) for (const k of Array.from(edgeSet)) { const [a, b] = k.split('|'); addP(b, a); }
+        if (prop4) {
+          const cur = Array.from(edgeSet).map(k => k.split('|'));
+          for (const [a, b] of cur) for (const [c, d] of cur) if (b === c) addP(a, d);
+        }
+      }
+
+      for (const k of edgeSet) { const [a, b] = k.split('|'); addRelation(a, b, false); }
+      cy.fit(null, 140);
+      markGraphModified();
+      updateGraphActionButtons();
+      if (matrixOpen) renderMatrixTable();
+
+      if (tasksOpen) {
+        taskTab = 'graph';
+        const t = buildTaskForCurrentGraph();
+        graphTasks = t ? [t] : [];
+        graphTaskPos = 0;
+        renderActiveTask();
+      } else {
+        showBottomCard('idle');
+        scheduleUrlSync();
+      }
+    }
+
+    function generateRandomFormula() {
+      const rng = getSeedRng(true);
+      const pick = (arr) => arr[Math.floor(rng() * arr.length)];
+      const vars = getKnownVariables();
+      const templates = [
+        () => `${pick(['□', '◇'])}${pick(['', '¬'])}${pick(vars)}`,
+        () => `${pick(['□', '◇'])}(${pick(vars)} ${pick(['→', '∨', '∧'])} ${pick(['□', '◇'])}${pick(vars)})`,
+        () => `${pick(['□', '◇'])}${pick(['□', '◇'])}${pick(vars)}`,
+        () => `(${pick(vars)} → ${pick(['□', '◇'])}${pick(vars)})`
+      ];
+      formulaInput.value = pick(templates)();
+      exitVisualMode();
+      updateFormulaPreview();
+      scheduleUrlSync();
+    }
+
+    // Start: wczytaj stan i widok z URL albo domyślny model
+    if (!tryLoadFromUrl()) {
+      loadModelData(PRESET_MODELS.main4, true);
+      formulaInput.value = '□(p → ◇r)';
+      updateFormulaPreview();
+    }
+  </script>
+</body>
+</html>
